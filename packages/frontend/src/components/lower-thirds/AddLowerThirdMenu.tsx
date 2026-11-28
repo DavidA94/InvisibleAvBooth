@@ -4,14 +4,21 @@ import { IonButton } from "@ionic/react";
 import type { LowerThirdType } from "@invisible-av-booth/shared";
 import { TEST_ID_LOWER_THIRD_ADD_BUTTON, TEST_ID_LOWER_THIRD_ADD_MENU, TEST_ID_LOWER_THIRD_ADD_OPTION } from "../../constants/testIds";
 
+/**
+ * What the menu can choose. "BulkScripture" is a menu action that opens the multi-reference dialog
+ * (lower-thirds-bulk-scripture spec); it is not a LowerThirdType and creates no item by itself.
+ */
+export type AddMenuSelection = LowerThirdType | "BulkScripture";
+
 interface AddLowerThirdMenuProps {
-  onSelect: (type: LowerThirdType) => void;
+  onSelect: (selection: AddMenuSelection) => void;
 }
 
-const OPTIONS: Array<{ type: LowerThirdType; label: string }> = [
+const OPTIONS: Array<{ type: AddMenuSelection; label: string }> = [
   { type: "Title", label: "Title" },
   { type: "TitleSubtitle", label: "Title + Subtitle" },
   { type: "Scripture", label: "Scripture" },
+  { type: "BulkScripture", label: "Bulk Scripture" },
 ];
 
 /**
@@ -73,7 +80,6 @@ export function AddLowerThirdMenu({ onSelect }: AddLowerThirdMenuProps): ReactNo
         ref={addButtonRef}
         expand="block"
         fill="outline"
-        size="small"
         className="lt-add-button"
         data-testid={TEST_ID_LOWER_THIRD_ADD_BUTTON}
         aria-haspopup="menu"

@@ -8,7 +8,7 @@ import { PaginationControls } from "./PaginationControls";
 import { PreviewDialog } from "./PreviewDialog";
 import { useStore } from "../../store";
 import { INITIAL_LOWER_THIRD_STATE } from "../../store/lowerThirdSlice";
-import { TEST_ID_LOWER_THIRD_TEMPLATE_VALUE } from "../../constants/testIds";
+import { TEST_ID_BULK_SCRIPTURE_CANCEL, TEST_ID_BULK_SCRIPTURE_DIALOG, TEST_ID_LOWER_THIRD_TEMPLATE_VALUE } from "../../constants/testIds";
 import type { LowerThirdItem, LowerThirdState } from "@invisible-av-booth/shared";
 
 const mockEmit = vi.fn();
@@ -449,6 +449,7 @@ describe("LowerThirdWidget — Add dropdown flow", () => {
     expect(screen.getByText("Title")).toBeInTheDocument();
     expect(screen.getByText("Title + Subtitle")).toBeInTheDocument();
     expect(screen.getByText("Scripture")).toBeInTheDocument();
+    expect(screen.getByText("Bulk Scripture")).toBeInTheDocument();
   });
 
   it("opens AddLowerThirdDialog for Title type", () => {
@@ -473,6 +474,24 @@ describe("LowerThirdWidget — Add dropdown flow", () => {
     fireEvent.click(screen.getByText("Add"));
     fireEvent.click(screen.getByText("Scripture"));
     expect(screen.getByTestId("lower-third-add-dialog")).toBeInTheDocument();
+  });
+
+  it("opens the Bulk Scripture dialog, and not the single-item dialog, for Bulk Scripture", () => {
+    setState({ library: [] });
+    render(<LowerThirdWidget />);
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Bulk Scripture"));
+    expect(screen.getByTestId(TEST_ID_BULK_SCRIPTURE_DIALOG)).toBeInTheDocument();
+    expect(screen.queryByTestId("lower-third-add-dialog")).not.toBeInTheDocument();
+  });
+
+  it("closes the Bulk Scripture dialog on Cancel when nothing was entered", () => {
+    setState({ library: [] });
+    render(<LowerThirdWidget />);
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Bulk Scripture"));
+    fireEvent.click(screen.getByTestId(TEST_ID_BULK_SCRIPTURE_CANCEL));
+    expect(screen.queryByTestId(TEST_ID_BULK_SCRIPTURE_DIALOG)).not.toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
-import { useMemo, useCallback, useRef } from "react";
-import type { ReactNode } from "react";
+import { useMemo, useCallback, useImperativeHandle, useRef } from "react";
+import type { ReactNode, Ref } from "react";
 import Select from "react-select";
 import type { GroupBase, SelectInstance } from "react-select";
 import { BIBLE_BOOKS, MAX_CHAPTERS, MAX_VERSES, getChaptersForBook, getVerseRange } from "@invisible-av-booth/shared";
@@ -29,6 +29,21 @@ interface BookGroup extends GroupBase<BookOption> {
   options: BookOption[];
 }
 
+/**
+ * How the four fields are arranged:
+ * - `default`: Book on its own line, Chapter / Verse / End in a row beneath (the single-reference dialogs).
+ * - `inline`: all four on one line (Bulk Scripture, wide layout).
+ * - `stacked`: all four on their own lines (Bulk Scripture, narrow layout).
+ */
+export type ScriptureInputLayout = "default" | "inline" | "stacked";
+
+/** Imperative handle so a parent (the Bulk Scripture dialog) can move focus between rows' inputs. */
+export interface ScriptureReferenceInputHandle {
+  focusBook: () => void;
+  /** Blurs whichever of the four selects has focus, which closes the on-screen keyboard. */
+  blur: () => void;
+}
+
 interface ScriptureReferenceInputProps {
   bookId: number | null;
   chapter: number | null;
@@ -39,6 +54,17 @@ interface ScriptureReferenceInputProps {
   onVerseChange: (verse: number | null) => void;
   onVerseEndChange: (verseEnd: number | null) => void;
   autoFocus?: boolean;
+  layout?: ScriptureInputLayout;
+  /** Disables all four selects (a bulk save is in progress). */
+  disabled?: boolean;
+  ref?: Ref<ScriptureReferenceInputHandle>;
+  /**
+   * Called as the last step of an End Verse selection or clear, in the same event, after any verse swap.
+   * Within a row End Verse is the last field, so auto-advance stops there (`nextFieldToFocus`). Moving on to
+   * the next row is the parent's decision, and it must happen synchronously in this event because iPadOS
+   * only opens or keeps the keyboard for focus changes made inside a user gesture.
+   */
+  onVerseEndChosen?: () => void;
 }
 
 const OLD_TESTAMENT_IDS = Array.from({ length: 39 }, (_, i) => i + 1);
@@ -92,13 +118,32 @@ export function ScriptureReferenceInput({
   onVerseChange,
   onVerseEndChange,
   autoFocus,
+  layout = "default",
+  disabled = false,
+  ref,
+  onVerseEndChosen,
 }: ScriptureReferenceInputProps): ReactNode {
   // Auto-advance (Req 19.11): refs to the following fields so a selection can move focus to the next
   // empty one. `.focus()` is called synchronously inside onChange (a user gesture) because iPadOS only
   // shows the keyboard for focus made inside a gesture; deferring it would focus without a keyboard.
+  const bookRef = useRef<SelectInstance<BookOption, false, BookGroup> | null>(null);
   const chapterRef = useRef<SelectInstance<NumberOption> | null>(null);
   const verseRef = useRef<SelectInstance<NumberOption> | null>(null);
   const verseEndRef = useRef<SelectInstance<NumberOption> | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focusBook: () => bookRef.current?.focus(),
+      blur: () => {
+        bookRef.current?.blur();
+        chapterRef.current?.blur();
+        verseRef.current?.blur();
+        verseEndRef.current?.blur();
+      },
+    }),
+    [],
+  );
   const advanceFrom = useCallback(
     (changed: ScriptureField, selected: number | null, after: { chapter: number | null; verse: number | null; verseEnd: number | null }) => {
       const next = nextFieldToFocus(changed, selected, after);
@@ -175,8 +220,9 @@ export function ScriptureReferenceInput({
       } else {
         onVerseEndChange(newVerseEnd);
       }
+      onVerseEndChosen?.();
     },
-    [verse, onVerseChange, onVerseEndChange],
+    [verse, onVerseChange, onVerseEndChange, onVerseEndChosen],
   );
 
   const selectedBook = useMemo(() => {
@@ -188,61 +234,105 @@ export function ScriptureReferenceInput({
   const selectedVerse = useMemo(() => (verse !== null && verse !== undefined ? { value: verse, label: String(verse) } : null), [verse]);
   const selectedVerseEnd = useMemo(() => (verseEnd !== null && verseEnd !== undefined ? { value: verseEnd, label: String(verseEnd) } : null), [verseEnd]);
 
+  // The four fields are built once and arranged per layout, so the default rendering (single-reference
+  // dialogs, session manifest) is unchanged and the Bulk Scripture layouts reuse exactly the same selects.
+  const numberFieldClass = layout === "default" ? "fill-remaining" : layout === "inline" ? "scripture-field-number" : undefined;
+
+  const bookField = (
+    <div className={layout === "inline" ? "scripture-field-book" : undefined} data-testid={TEST_ID_SCRIPTURE_BOOK_SELECT}>
+      <Select<BookOption, false, BookGroup>
+        ref={bookRef}
+        options={BOOK_GROUPS}
+        value={selectedBook}
+        onChange={handleBookChange}
+        placeholder="Book"
+        isClearable
+        isSearchable
+        isDisabled={disabled}
+        autoFocus={autoFocus ?? false}
+        styles={bookStyles}
+        menuPortalTarget={document.body}
+      />
+    </div>
+  );
+  const chapterField = (
+    <div className={numberFieldClass} data-testid={TEST_ID_SCRIPTURE_CHAPTER_SELECT}>
+      <Select<NumberOption>
+        ref={chapterRef}
+        options={chapterOptions}
+        value={selectedChapter}
+        onChange={handleChapterChange}
+        placeholder="Ch"
+        isClearable
+        isDisabled={disabled}
+        {...numericSearchProps}
+        styles={numberStyles}
+        menuPortalTarget={document.body}
+      />
+    </div>
+  );
+  const verseField = (
+    <div className={numberFieldClass} data-testid={TEST_ID_SCRIPTURE_VERSE_SELECT}>
+      <Select<NumberOption>
+        ref={verseRef}
+        options={verseOptions}
+        value={selectedVerse}
+        onChange={handleVerseChange}
+        placeholder="Verse"
+        isClearable
+        isDisabled={disabled}
+        {...numericSearchProps}
+        styles={numberStyles}
+        menuPortalTarget={document.body}
+      />
+    </div>
+  );
+  const verseEndField = (
+    <div className={numberFieldClass} data-testid={TEST_ID_SCRIPTURE_VERSE_END_SELECT}>
+      <Select<NumberOption>
+        ref={verseEndRef}
+        options={verseEndOptions}
+        value={selectedVerseEnd}
+        onChange={handleVerseEndChange}
+        placeholder="End"
+        isClearable
+        isDisabled={disabled}
+        {...numericSearchProps}
+        styles={numberStyles}
+        menuPortalTarget={document.body}
+      />
+    </div>
+  );
+
+  if (layout === "inline") {
+    return (
+      <div className="scripture-input-inline">
+        {bookField}
+        {chapterField}
+        {verseField}
+        {verseEndField}
+      </div>
+    );
+  }
+
+  if (layout === "stacked") {
+    return (
+      <div className="scripture-input-stacked layout-column gap-standard">
+        {bookField}
+        {chapterField}
+        {verseField}
+        {verseEndField}
+      </div>
+    );
+  }
+
   return (
     <>
-      <div data-testid={TEST_ID_SCRIPTURE_BOOK_SELECT}>
-        <Select<BookOption, false, BookGroup>
-          options={BOOK_GROUPS}
-          value={selectedBook}
-          onChange={handleBookChange}
-          placeholder="Book"
-          isClearable
-          isSearchable
-          autoFocus={autoFocus ?? false}
-          styles={bookStyles}
-          menuPortalTarget={document.body}
-        />
-      </div>
+      {bookField}
       <div className="manifest-scripture-row">
-        <div className="fill-remaining" data-testid={TEST_ID_SCRIPTURE_CHAPTER_SELECT}>
-          <Select<NumberOption>
-            ref={chapterRef}
-            options={chapterOptions}
-            value={selectedChapter}
-            onChange={handleChapterChange}
-            placeholder="Ch"
-            isClearable
-            {...numericSearchProps}
-            styles={numberStyles}
-            menuPortalTarget={document.body}
-          />
-        </div>
-        <div className="fill-remaining" data-testid={TEST_ID_SCRIPTURE_VERSE_SELECT}>
-          <Select<NumberOption>
-            ref={verseRef}
-            options={verseOptions}
-            value={selectedVerse}
-            onChange={handleVerseChange}
-            placeholder="Verse"
-            isClearable
-            {...numericSearchProps}
-            styles={numberStyles}
-            menuPortalTarget={document.body}
-          />
-        </div>
-        <div className="fill-remaining" data-testid={TEST_ID_SCRIPTURE_VERSE_END_SELECT}>
-          <Select<NumberOption>
-            ref={verseEndRef}
-            options={verseEndOptions}
-            value={selectedVerseEnd}
-            onChange={handleVerseEndChange}
-            placeholder="End"
-            isClearable
-            {...numericSearchProps}
-            styles={numberStyles}
-            menuPortalTarget={document.body}
-          />
-        </div>
+        {chapterField}
+        {verseField}
+        {verseEndField}
       </div>
     </>
   );

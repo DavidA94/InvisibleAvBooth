@@ -27,13 +27,14 @@ describe("AddLowerThirdMenu", () => {
     await userEvent.click(addButton);
     expect(addButton).toHaveAttribute("aria-expanded", "true");
     expect(menu()).toHaveAttribute("role", "menu");
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Title", "Title + Subtitle", "Scripture"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Title", "Title + Subtitle", "Scripture", "Bulk Scripture"]);
   });
 
   it.each([
     ["Title", "Title"],
     ["TitleSubtitle", "Title + Subtitle"],
     ["Scripture", "Scripture"],
+    ["BulkScripture", "Bulk Scripture"],
   ])("choosing %s reports it and closes the menu", async (type, label) => {
     const { onSelect, addButton } = renderMenu();
     await userEvent.click(addButton);
@@ -49,9 +50,18 @@ describe("AddLowerThirdMenu", () => {
     await userEvent.keyboard("{ArrowDown}");
     expect(option("TitleSubtitle")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    expect(option("BulkScripture")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
     expect(option("Title")).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}");
-    expect(option("Scripture")).toHaveFocus();
+    expect(option("BulkScripture")).toHaveFocus();
+  });
+
+  it("lists Bulk Scripture last", async () => {
+    const { addButton } = renderMenu();
+    await userEvent.click(addButton);
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels[labels.length - 1]).toBe("Bulk Scripture");
   });
 
   it("Escape closes the menu, selects nothing, and returns focus to Add", async () => {

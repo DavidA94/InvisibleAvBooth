@@ -313,6 +313,12 @@
   min-height: 2.75rem;
 }
 
+/* 1rem is the project's standard control text size; the Add button and its options were 0.8125rem and
+   0.8rem, too small to read at arm's length on a tablet (lower-thirds-bulk-scripture Req 1.3). */
+.lt-add-button {
+  font-size: 1rem;
+}
+
 .lt-add-dropdown {
   position: absolute;
   bottom: 100%;
@@ -339,7 +345,11 @@
   background: transparent;
   color: var(--color-text);
   text-align: left;
-  font-size: 0.8rem;
+  font-size: 1rem;
+  /* A label must never wrap and change the row height; "Title + Subtitle" is the longest. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 

@@ -820,6 +820,31 @@
   gap: 0.5rem;
 }
 
+/* ScriptureReferenceInput layouts for Bulk Scripture rows (lower-thirds-bulk-scripture Req 3).
+   The min-width values below are what BULK_WIDE_MIN_WIDTH_REM in BulkScriptureDialog is derived from:
+   keep them in step. */
+.scripture-input-inline {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.scripture-field-book {
+  flex: 1 1 10rem;
+  min-width: 9rem;
+}
+
+.scripture-field-number {
+  flex: 0 1 5rem;
+  min-width: 4.25rem;
+}
+
+.scripture-input-stacked {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Dashboard grid — dimensions set inline via grid type constants */
 .dashboard-grid {
   display: grid;

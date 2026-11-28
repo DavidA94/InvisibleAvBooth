@@ -6,11 +6,13 @@ import { useLowerThirdState } from "../../hooks/useLowerThirdState";
 import { LowerThirdRow } from "./LowerThirdRow";
 import { AddLowerThirdDialog } from "./AddLowerThirdDialog";
 import { AddLowerThirdMenu } from "./AddLowerThirdMenu";
+import type { AddMenuSelection } from "./AddLowerThirdMenu";
+import { BulkScriptureDialog } from "./BulkScriptureDialog";
 import { EditLowerThirdDialog } from "./EditLowerThirdDialog";
 import { PaginationControls } from "./PaginationControls";
 import { ExpandedScriptureModal } from "./ExpandedScriptureModal";
 import type { ConnectionStatus } from "../../types";
-import type { LowerThirdItem, LowerThirdType, AddLowerThirdInput, EditLowerThirdInput } from "@invisible-av-booth/shared";
+import type { LowerThirdItem, AddLowerThirdInput, EditLowerThirdInput } from "@invisible-av-booth/shared";
 import "./LowerThirdWidget.css";
 
 /**
@@ -66,7 +68,7 @@ export function LowerThirdWidget(): ReactNode {
     void sendCommand({ type: "page-previous" });
   };
 
-  const [addType, setAddType] = useState<LowerThirdType | null>(null);
+  const [addType, setAddType] = useState<AddMenuSelection | null>(null);
   const [editItem, setEditItem] = useState<LowerThirdItem | null>(null);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
 
@@ -203,7 +205,11 @@ export function LowerThirdWidget(): ReactNode {
           />
         )}
 
-        {addType && <AddLowerThirdDialog type={addType} onSave={handleAddSave} onGoLive={handleAddGoLive} onCancel={() => setAddType(null)} />}
+        {addType === "BulkScripture" && <BulkScriptureDialog sendCommand={sendCommand} onClose={() => setAddType(null)} />}
+
+        {addType && addType !== "BulkScripture" && (
+          <AddLowerThirdDialog type={addType} onSave={handleAddSave} onGoLive={handleAddGoLive} onCancel={() => setAddType(null)} />
+        )}
 
         {editItem && <EditLowerThirdDialog item={editItem} onSave={handleEditSave} onCancel={() => setEditItem(null)} />}
       </div>

@@ -250,6 +250,19 @@ export const TEST_ID_LOWER_THIRD_ADD_AUTODISMISS_TOGGLE = "lower-third-add-autod
 export const TEST_ID_LOWER_THIRD_ADD_AUTODISMISS_DURATION = "lower-third-add-autodismiss-duration";
 export const TEST_ID_LOWER_THIRD_ADD_CANCEL = "lower-third-add-cancel";
 export const TEST_ID_LOWER_THIRD_ADD_SAVE = "lower-third-add-save";
+
+// Bulk Scripture dialog (lower-thirds-bulk-scripture spec)
+export const TEST_ID_BULK_SCRIPTURE_DIALOG = "bulk-scripture-dialog";
+export const TEST_ID_BULK_SCRIPTURE_ROWS = "bulk-scripture-rows";
+export const TEST_ID_BULK_SCRIPTURE_ROW = "bulk-scripture-row";
+export const TEST_ID_BULK_SCRIPTURE_ROW_REORDER = "bulk-scripture-row-reorder";
+export const TEST_ID_BULK_SCRIPTURE_ROW_DELETE = "bulk-scripture-row-delete";
+export const TEST_ID_BULK_SCRIPTURE_ROW_STATUS = "bulk-scripture-row-status";
+export const TEST_ID_BULK_SCRIPTURE_ROW_ERROR = "bulk-scripture-row-error";
+export const TEST_ID_BULK_SCRIPTURE_HINT = "bulk-scripture-hint";
+export const TEST_ID_BULK_SCRIPTURE_PROGRESS = "bulk-scripture-progress";
+export const TEST_ID_BULK_SCRIPTURE_CANCEL = "bulk-scripture-cancel";
+export const TEST_ID_BULK_SCRIPTURE_SAVE = "bulk-scripture-save";
 export const TEST_ID_LOWER_THIRD_EDIT_DIALOG = "lower-third-edit-dialog";
 export const TEST_ID_LOWER_THIRD_EDIT_TITLE_INPUT = "lower-third-edit-title-input";
 export const TEST_ID_LOWER_THIRD_EDIT_SUBTITLE_INPUT = "lower-third-edit-subtitle-input";

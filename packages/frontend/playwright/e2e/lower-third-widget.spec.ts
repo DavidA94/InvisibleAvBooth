@@ -312,7 +312,7 @@ test.describe("Lower-third widget — Add menu accessibility", () => {
 
     await page.getByTestId(TEST_ID_LOWER_THIRD_ADD_BUTTON).click();
     const options = page.getByRole("menuitem");
-    await expect(options).toHaveCount(3);
+    await expect(options).toHaveCount(4);
     const boxes = await options.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
     for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(2.75 * rem - 0.5);
     for (let index = 1; index < boxes.length; index++) expect(boxes[index]!.top - boxes[index - 1]!.bottom).toBeGreaterThanOrEqual(0.25 * rem - 0.5);
