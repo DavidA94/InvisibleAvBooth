@@ -161,8 +161,9 @@ describe("BulkScriptureDialog structure", () => {
     width  | rowClass             | inputLayout
     ${0}   | ${"bulk-row-narrow"} | ${"stacked"}
     ${300} | ${"bulk-row-narrow"} | ${"stacked"}
-    ${600} | ${"bulk-row-wide"}   | ${"inline"}
-  `("at a measured width of $width px rows use $rowClass", ({ width, rowClass, inputLayout }) => {
+    ${620} | ${"bulk-row-narrow"} | ${"stacked"}
+    ${700} | ${"bulk-row-wide"}   | ${"inline"}
+  `("at a measured width of $width px (threshold is 39rem, 624px at the test root size) rows use $rowClass", ({ width, rowClass, inputLayout }) => {
     environment.width = width;
     setup();
     expect(rows()[0]).toHaveClass(rowClass);

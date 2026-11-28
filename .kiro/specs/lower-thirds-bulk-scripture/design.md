@@ -236,7 +236,7 @@ Structure (JSX order matters, see "Layout switching without remounting" below):
 
 The selects must not remount when the layout changes (rotation, or a window resize), or the open keyboard and focus would be lost. React preserves element identity by position in the children array, so the conditional pieces use `cond && element` placeholders and `ScriptureReferenceInput` keeps the same slot in both layouts. Only `layout` and class names change.
 
-Threshold: `BULK_WIDE_MIN_WIDTH_REM = 30`. The wide row's minimum content is: handle 2.5 + trash 2.5 + Book 9 + three numeric selects at 4.25 each (12.75) + five 0.5 gaps (2.5) = 29.25rem, plus a small border allowance. The value is **provisional**: it is derived from the CSS minimums below, and a Playwright layout check (below) must confirm that 30rem holds no overflow at the narrowest wide-layout width. Measured widths by grid type: the modal body is about 19rem on `small-portrait` (narrow), about 38rem on `large-portrait` (wide), about 50rem on `small-landscape` (wide), and about 35rem or more on `large-landscape` (wide).
+Threshold: `BULK_WIDE_MIN_WIDTH_REM = 39`. The wide row's minimum content is: handle 2.5 + trash 2.5 + Book 9 + three numeric selects at 7 each (21) + five 0.5 gaps (2.5) = 37.5rem, plus row padding and border (about 1.1rem). The numeric minimum was measured in Chromium: a two-digit value with the clear X and chevron wraps onto two lines below about 6rem and fits from 6rem up, so 7rem leaves room for three digits (Psalm 119:176). A Playwright layout check confirms nothing overflows and every field stays on one line at the widths it samples. Measured widths by grid type: the modal body is about 19rem on `small-portrait` (narrow), about 38rem on `large-portrait` (wide), about 50rem on `small-landscape` (wide), and about 35rem or more on `large-landscape` (wide).
 
 ### `ScriptureReferenceInput` changes
 
@@ -263,7 +263,7 @@ Implementation notes:
 
 - The four `Select` elements are built once as local constants (`bookField`, `chapterField`, `verseField`, `verseEndField`) and then arranged by `layout`:
   - `default`: `<>{bookField}<div className="manifest-scripture-row">{chapter}{verse}{end}</div></>`, identical to today.
-  - `inline`: `<div className="scripture-input-inline">` with the four fields in one line. The Book wrapper gets `scripture-field-book` (`flex: 1 1 10rem; min-width: 9rem`); each numeric wrapper gets `scripture-field-number` (`flex: 0 1 5rem; min-width: 4.25rem`). `min-width` values are what `BULK_WIDE_MIN_WIDTH_REM` is derived from.
+  - `inline`: `<div className="scripture-input-inline">` with the four fields in one line. The Book wrapper gets `scripture-field-book` (`flex: 1 1 0; min-width: 9rem`, so Book takes what the numeric fields leave); each numeric wrapper gets `scripture-field-number` (`flex: 0 1 8rem; min-width: 7rem`). `min-width` values are what `BULK_WIDE_MIN_WIDTH_REM` is derived from.
   - `stacked`: `<div className="layout-column gap-standard">` with the four fields full width, each on its own line, in the order Book, Chapter, Verse, End Verse.
 - A `bookRef` is added next to the existing three refs. `useImperativeHandle` exposes `focusBook` (`bookRef.current?.focus()`) and `blur` (`blur()` on all four refs; react-select's `SelectInstance.blur()` is a no-op on selects that are not focused).
 - `handleVerseEndChange` calls `onVerseEndChosen?.()` as its last statement, after the existing swap logic. `nextFieldToFocus` is unchanged: End Verse has no next field within a row (`NEXT_FIELD.verseEnd === null`), so within-row auto-advance stops there, and the cross-row jump is the dialog's job. The existing cascade functions are reused as they are, so End Verse < Verse still swaps and is never an error (Req 8.3).
@@ -348,12 +348,12 @@ All values are rem and theme tokens; no inline styles (the one case where a JS-c
   min-width: 0;
 }
 .scripture-field-book {
-  flex: 1 1 10rem;
+  flex: 1 1 0;
   min-width: 9rem;
 }
 .scripture-field-number {
-  flex: 0 1 5rem;
-  min-width: 4.25rem;
+  flex: 0 1 8rem;
+  min-width: 7rem;
 }
 ```
 
@@ -430,7 +430,7 @@ Follows `lower-third-widget.spec.ts` for the Lower Thirds socket mock, with payl
 2. Reorder by dragging a handle; delete with the trash; verify the order of `add-to-library` commands the mock received after Save equals the on-screen order.
 3. Cancel guard: one filled row closes; two filled rows show the confirmation.
 4. Save with the third of four rows failing: the first two rows are gone, the third shows its message, the fourth is untouched, controls are unlocked.
-5. Layout: at the `small-portrait` viewport the rows are stacked with icons on the left; at `large-landscape` the rows are one line with the trash on the right; at a width just above the 30rem threshold nothing overflows. This check is what confirms or adjusts `BULK_WIDE_MIN_WIDTH_REM`.
+5. Layout: at the `small-portrait` viewport the rows are stacked with icons on the left; at `large-landscape` the rows are one line with the trash on the right; at a width just above the 39rem threshold nothing overflows. This check is what confirms or adjusts `BULK_WIDE_MIN_WIDTH_REM`.
 6. The Add menu at 1rem: "Title + Subtitle" is not truncated, and the four-option menu is not clipped at the narrowest widget.
 
 jsdom cannot run the real reorder gesture, so unit tests drive `onIonItemReorder` directly. Flow 2 tries a real mouse drag in Playwright. If Ionic's gesture proves unreliable in that harness, the drag step falls back to the unit coverage plus a manual check on a tablet, and the spec's task list records that.
@@ -441,7 +441,7 @@ jsdom cannot run the real reorder gesture, so unit tests drive `onIonItemReorder
 
 1. **Reorder inside a plain `Modal`.** The dashboard renders inside an `ion-content`, and `Modal` renders inline inside it, so the reorder group's closest `ion-content` is most likely the dashboard's, not the modal body (from Ionic's source as I remember it; the spike confirms). Auto-scroll during a drag would then scroll the wrong element, and a list taller than the modal body could not be dragged past the visible rows. Options if the spike shows this: (A) nest an `ion-content` in the modal body with an explicit height (`ion-content` has `contain: size`, so it collapses without one; the cost is a tall dialog even for one row and possible conflict with its keyboard scroll-assist and the `Modal`'s `visualViewport` handler); or (C) accept dragging within the visible rows only (about 8 in the wide layout on a tablet). Using `IonModal` instead was rejected because the project does not use it elsewhere. The spike is task 1 in `tasks.md`; drag on a real tablet. Do not silently drop reordering.
    **Status:** the tablet spike (tasks.md task 1) has not been done, because it needs a physical tablet. The dialog is built on option C (a plain `IonReorderGroup` in the shared `Modal`, no nested `ion-content`). A real mouse drag in desktop Chromium (Playwright flow 2) reorders correctly, but that does not show how touch auto-scroll behaves in a list taller than the modal body. The tablet check (tasks.md task 16) is still open and decides whether option A is needed.
-2. **Threshold value.** 30rem was derived from the CSS minimums. The Playwright layout flow checked it at nine viewport widths (480 to 1280px): in every case the chosen layout fits its row with no overflow, and the wide layout keeps all four fields on one line. The value stays at 30rem. It was not tested at finer steps around the exact switch point.
+2. **Threshold value.** 39rem was derived from the CSS minimums (it was 30rem until the numeric fields were widened from 5rem to 8rem, because two-digit values wrapped onto two lines at 5rem). The Playwright layout flow checks nine viewport widths (480 to 1280px): in every case the chosen layout fits its row with no overflow, and every field stays one line tall. It was not tested at finer steps around the exact switch point.
 3. **Menu clipping at four options.** Playwright flow 6 checks, at 1280x800, that all four options are in the viewport, are on top at their centre point, and are not truncated, and that their font size equals the root size (1rem). It was not run on the smallest grid type.
 4. **Dragging below the blank row.** Ionic's reorder group cannot restrict where a row may be dropped, so a row can be dragged over the trailing blank row while the gesture is active. `moveRow` clamps the drop to the position above it, and because the handler calls `complete()` with no argument, React's render decides the final order, so the row snaps to its clamped position when released.
 5. **Duplicate on timeout.** Accepted (Req 10.11); documented in the runner.

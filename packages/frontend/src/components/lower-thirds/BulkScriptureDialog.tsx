@@ -38,12 +38,12 @@ import "./BulkScriptureDialog.css";
 /**
  * Width of the dialog body, in rem, at which rows switch from stacked blocks (narrow) to one line (wide).
  *
- * Derived from the minimum widths in shared.css (.scripture-field-book 9rem, .scripture-field-number 4.25rem
- * x 3): handle 2.5 + trash 2.5 + Book 9 + numbers 12.75 + five 0.5 gaps = 29.25rem, plus the row border.
- * Keep it in step with those minimums. In rem, compared via remToPx at render time, so the switch point is
- * the same on every device even though the dashboard scales its root font size.
+ * Derived from the minimum widths in shared.css (.scripture-field-book 9rem, .scripture-field-number 7rem
+ * x 3): handle 2.5 + trash 2.5 + Book 9 + numbers 21 + five 0.5 gaps + row padding and border (about 1.1)
+ * = 38.6rem, rounded up. Keep it in step with those minimums. In rem, compared via remToPx at render time,
+ * so the switch point is the same on every device even though the dashboard scales its root font size.
  */
-export const BULK_WIDE_MIN_WIDTH_REM = 30;
+export const BULK_WIDE_MIN_WIDTH_REM = 39;
 
 type SaveStatus = { status: "idle" } | { status: "saving"; savingKey: string; position: number; total: number };
 

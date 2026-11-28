@@ -294,9 +294,29 @@ test.describe("Bulk Scripture — layout", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.type("16");
     await page.keyboard.press("Enter");
+    await page.keyboard.type("18");
+    await page.keyboard.press("Enter");
     // Leave the row so no keyboard-focus state affects measurements.
     await page.getByTestId(TEST_ID_BULK_SCRIPTURE_DIALOG).click({ position: { x: 2, y: 2 } });
   }
+
+  // A select whose value, clear X and chevron do not fit wraps to two lines and grows well past the 2.5rem control height.
+  const controlHeightRem = (locator: Locator): Promise<number> =>
+    locator.evaluate((element) => {
+      const control = element.querySelector('[class*="-control"]')!;
+      return control.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize);
+    });
+
+  const expectSingleLineFields = async (row: Locator): Promise<void> => {
+    for (const testId of [
+      TEST_ID_SCRIPTURE_BOOK_SELECT,
+      TEST_ID_SCRIPTURE_CHAPTER_SELECT,
+      TEST_ID_SCRIPTURE_VERSE_SELECT,
+      TEST_ID_SCRIPTURE_VERSE_END_SELECT,
+    ]) {
+      expect(await controlHeightRem(row.getByTestId(testId)), testId).toBeLessThan(2.6);
+    }
+  };
 
   const box = async (locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> => (await locator.boundingBox())!;
 
@@ -308,6 +328,7 @@ test.describe("Bulk Scripture — layout", () => {
 
     const row = rows(page).first();
     await expect(row).toHaveClass(/bulk-row-narrow/);
+    await expectSingleLineFields(row);
     const book = await box(row.getByTestId(TEST_ID_SCRIPTURE_BOOK_SELECT));
     const chapter = await box(row.getByTestId(TEST_ID_SCRIPTURE_CHAPTER_SELECT));
     const verse = await box(row.getByTestId(TEST_ID_SCRIPTURE_VERSE_SELECT));
@@ -331,6 +352,7 @@ test.describe("Bulk Scripture — layout", () => {
 
     const row = rows(page).first();
     await expect(row).toHaveClass(/bulk-row-wide/);
+    await expectSingleLineFields(row);
     const book = await box(row.getByTestId(TEST_ID_SCRIPTURE_BOOK_SELECT));
     const chapter = await box(row.getByTestId(TEST_ID_SCRIPTURE_CHAPTER_SELECT));
     const verse = await box(row.getByTestId(TEST_ID_SCRIPTURE_VERSE_SELECT));
@@ -356,6 +378,7 @@ test.describe("Bulk Scripture — layout", () => {
       const row = rows(page).first();
       const layoutClass = (await row.getAttribute("class")) ?? "";
       expect(await row.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await expectSingleLineFields(row);
       if (layoutClass.includes("bulk-row-wide")) {
         const book = await box(row.getByTestId(TEST_ID_SCRIPTURE_BOOK_SELECT));
         const end = await box(row.getByTestId(TEST_ID_SCRIPTURE_VERSE_END_SELECT));

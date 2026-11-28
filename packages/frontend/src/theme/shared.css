@@ -830,14 +830,17 @@
   min-width: 0;
 }
 
+/* Book takes whatever the three numeric fields leave. Each numeric control needs its value plus the clear X
+   and the chevron on one line: measured in Chromium, two digits wrap below 6rem and fit from 6rem up. 7rem
+   leaves room for three digits (Psalm 119:176); 8rem is the preferred width. */
 .scripture-field-book {
-  flex: 1 1 10rem;
+  flex: 1 1 0;
   min-width: 9rem;
 }
 
 .scripture-field-number {
-  flex: 0 1 5rem;
-  min-width: 4.25rem;
+  flex: 0 1 8rem;
+  min-width: 7rem;
 }
 
 .scripture-input-stacked {
