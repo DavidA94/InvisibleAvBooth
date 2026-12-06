@@ -333,6 +333,13 @@ async function exchangeCodeForTokens(
           logger.warn("Facebook Pages lookup failed", { context: { error: String(error) } });
         }
 
+        // /me/accounts is empty when the Page is owned by a Business Portfolio rather than through a
+        // direct Page role. The Pages the user ticked in the login dialog are still listed as
+        // granular scope targets on the token, so fall back to reading those Pages directly.
+        if (target === "page" && pages.length === 0) {
+          pages = await fetchPagesFromGranularScopes(appId, appSecret, accessToken);
+        }
+
         if (target === "profile") {
           // Explicit profile request. Privacy defaults to "SELF" (only the admin can see it).
           metadata = { targetType: "user", userId: meData.id, userName: meData.name, privacy: "SELF" };
@@ -378,6 +385,47 @@ async function exchangeCodeForTokens(
     logger.error(`${platformType} token exchange error`, { context: { error: String(error) } });
     return false;
   }
+}
+
+/**
+ * Resolves Pages granted in the login dialog via the token's granular scopes (/debug_token), then
+ * reads each Page's own access token. Logs the granular scopes so a "nothing selected in the
+ * dialog" case can be told apart from a "selected but not readable" case.
+ */
+async function fetchPagesFromGranularScopes(
+  appId: string,
+  appSecret: string,
+  userToken: string,
+): Promise<Array<{ id: string; name: string; access_token: string }>> {
+  const pages: Array<{ id: string; name: string; access_token: string }> = [];
+  try {
+    const debugRes = await fetch(
+      `https://graph.facebook.com/v25.0/debug_token?input_token=${encodeURIComponent(userToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`,
+    );
+    const debugData = (await debugRes.json()) as {
+      data?: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> };
+      error?: { message: string; code: number };
+    };
+    const granular = debugData.data?.granular_scopes ?? [];
+    logger.info("Facebook token granular scopes", { context: { httpStatus: debugRes.status, granular, ...(debugData.error && { error: debugData.error }) } });
+
+    const pageIds = new Set<string>();
+    for (const entry of granular) {
+      if (entry.scope.startsWith("pages_")) entry.target_ids?.forEach((id) => pageIds.add(id));
+    }
+    for (const id of pageIds) {
+      const pageRes = await fetch(`https://graph.facebook.com/v25.0/${id}?fields=id,name,access_token&access_token=${encodeURIComponent(userToken)}`);
+      const page = (await pageRes.json()) as { id?: string; name?: string; access_token?: string; error?: { message: string; code: number } };
+      if (pageRes.ok && page.id && page.access_token) {
+        pages.push({ id: page.id, name: page.name ?? page.id, access_token: page.access_token });
+      } else {
+        logger.warn("Facebook Page read failed", { context: { pageId: id, httpStatus: pageRes.status, error: page.error } });
+      }
+    }
+  } catch (error) {
+    logger.warn("Facebook granular scope lookup failed", { context: { error: String(error) } });
+  }
+  return pages;
 }
 
 // Strip sensitive fields from platform config before sending to client

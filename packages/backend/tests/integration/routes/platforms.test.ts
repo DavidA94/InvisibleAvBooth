@@ -168,6 +168,21 @@ describe("OAuth token exchange", () => {
     expect(config["error"]).toBeDefined();
   });
 
+  it("falls back to Pages granted in the login dialog when /me/accounts is empty", async () => {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      let body: unknown = { access_token: "fb-access", expires_in: 5184000 };
+      if (url.includes("/me/accounts")) body = { data: [] };
+      else if (url.includes("/me/permissions")) body = { data: [] };
+      else if (url.includes("/me?")) body = { id: "user-1", name: "Test User" };
+      else if (url.includes("/debug_token")) body = { data: { granular_scopes: [{ scope: "pages_show_list", target_ids: ["page-9"] }] } };
+      else if (url.includes("/page-9?")) body = { id: "page-9", name: "Business Page", access_token: "page-token" };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    }) as unknown as typeof fetch;
+    const { location, config } = await connectFacebook("page");
+    expect(location).toContain("connected=true");
+    expect(config["metadata"]).toMatchObject({ targetType: "page", pageId: "page-9", pageName: "Business Page" });
+  });
+
   it("connects the personal profile only when explicitly requested", async () => {
     mockFacebookGraph([{ id: "page-1", name: "My Church", access_token: "page-token" }]);
     const { config } = await connectFacebook("profile");
