@@ -142,6 +142,39 @@ sudo flatpak override com.obsproject.Studio --system-talk-name=org.freedesktop.A
 flatpak override --user com.obsproject.Studio --system-talk-name=org.freedesktop.Avahi
 ./scripts/auto-launch-obs.sh
 
+# Optional because it replaces the default OBS profile with the project's known-good one
+# (x264 with a 2s keyframe interval, relay stream target). Declining leaves OBS untouched.
+while true; do
+    read -p "${GREEN}Install the BMBCStream OBS profile and make it the default? (Y/N): ${NC}" response
+    case "$response" in
+        [Yy]* )
+            # OBS creates its own user.ini and config layout on first launch. Launching it
+            # once here (rather than writing those files ourselves) means the profile step
+            # works against whatever layout this OBS version actually uses.
+            OBS_USER_INI="$HOME/.var/app/com.obsproject.Studio/config/obs-studio/user.ini"
+            if [ ! -f "$OBS_USER_INI" ]; then
+                if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+                    error "No graphical display found, so OBS cannot be launched to initialise its config."
+                    error "Run ./scripts/install-obs-profile.sh from the booth's desktop session after OBS has started once."
+                    break
+                fi
+                info "Launching OBS once to initialise its config..."
+                flatpak run com.obsproject.Studio --unattended > /dev/null 2>&1 &
+                OBS_PID=$!
+                sleep 10
+                # SIGTERM first so OBS can write its config on the way out; flatpak kill is the fallback.
+                kill -TERM "$OBS_PID" 2>/dev/null || true
+                sleep 3
+                flatpak kill com.obsproject.Studio 2>/dev/null || true
+                wait "$OBS_PID" 2>/dev/null || true
+            fi
+            ./scripts/install-obs-profile.sh || warn "OBS profile was not installed; see the message above."
+            break;;
+        [Nn]* ) info "Skipped installing the OBS profile."; break;;
+        * ) error "Invalid selection. Please answer Y or N.";;
+    esac
+done
+
 info "Installing NDI"
 NDI_TEMP_DIR="$(mktemp -d)"
 NDI_SOURCE_DIR="NDI Advanced SDK for Linux/lib/x86_64-linux-gnu/"

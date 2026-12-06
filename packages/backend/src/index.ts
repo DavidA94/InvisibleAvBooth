@@ -16,6 +16,29 @@ if (!/^[0-9a-f]{64}$/.test(secretKey)) {
 const PORT = parseInt(process.env["PORT"] ?? "3001", 10);
 const relayPort = parseInt(process.env["RELAY_PORT"] ?? "1935", 10);
 
+/*
+ * RTMP relay keepalive (node-media-server).
+ *
+ * RELAY_PING_TIMEOUT_SECONDS is NOT a deadline for a ping reply. node-media-server passes
+ * it to socket.setTimeout(), so it is an idle timeout: any RTMP session (OBS publisher or
+ * FFmpeg forwarder) that receives no bytes for this long is closed. It is therefore also
+ * the time it takes to notice a dead OBS (crash, power loss, half-open TCP), since a dead
+ * peer simply goes silent.
+ *
+ * Why 15s and not the original 3s: OBS sends nothing after connecting until the encoder's
+ * next keyframe, because streaming and recording share one encoder. With OBS Simple mode's
+ * default keyframe interval (8.3s) that silence outlasted a 3s timeout, the relay dropped
+ * OBS every time, and the stream looped through reconnects for ~19 minutes (2026-11-29).
+ * 15s covers that default interval with margin; the BMBCStream OBS profile uses a 2s
+ * interval so the silence is normally far shorter.
+ *
+ * Tradeoff: a crashed OBS now shows as disconnected after up to ~15s instead of ~3s. Going
+ * lower risks the same reconnect loop on a slow or misconfigured OBS; going much higher
+ * delays the "No Source" warning for the volunteer.
+ */
+const RELAY_PING_INTERVAL_SECONDS = 5;
+const RELAY_PING_TIMEOUT_SECONDS = 15;
+
 logger.info("Opening database…");
 const database = getDatabase();
 
@@ -41,7 +64,10 @@ logger.info("Building application…");
 const { httpServer, authService, obsService, relayService, platformService, obsNdiPreviewSource, videoPreviewManager, cameraService, mixerService } = buildApp({
   database,
   nmsFactory: () =>
-    new NodeMediaServer({ rtmp: { port: relayPort, chunk_size: 60000, gop_cache: false, ping: 5, ping_timeout: 3 }, logType: 0 }) as unknown as NmsInstance,
+    new NodeMediaServer({
+      rtmp: { port: relayPort, chunk_size: 60000, gop_cache: false, ping: RELAY_PING_INTERVAL_SECONDS, ping_timeout: RELAY_PING_TIMEOUT_SECONDS },
+      logType: 0,
+    }) as unknown as NmsInstance,
   spawnFn: spawn,
   relayPort,
 });

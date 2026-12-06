@@ -301,6 +301,17 @@ With the server running and logged in as admin:
 
 OBS must use **H.264 video codec** and **AAC audio codec** for compatibility with the RTMP relay (`-c copy` — no re-encoding).
 
+### OBS Profile (BMBCStream)
+
+`scripts/obs-profile/BMBCStream/` is the project's known-good OBS profile. `setup-dev-environment.sh` offers to install it (Y/N prompt) and make it OBS's default. To install it later, quit OBS and run `./scripts/install-obs-profile.sh`. OBS must have been launched once first so it has created its own config; the setup script does this by starting OBS for about 10 seconds when needed (this needs a graphical session).
+
+The profile matters for two reasons:
+
+- **Keyframe every 2 seconds (`keyint=60` at 30fps).** OBS Simple mode defaults to 250 frames (8.3s). Streaming and recording share one encoder, so a stream started while recording is already running sends nothing until the next keyframe. With the default, that gap outlasted the relay's idle timeout and OBS reconnected in a loop for about 19 minutes (2026-11-29). Starting the stream before the recording avoided it, which is why earlier streams worked.
+- **Stream target.** The stream service is a custom RTMP server at `rtmp://localhost:1935/live` with key `stream`, which the backend verifies before streaming.
+
+The profile does not include scenes or sources; those are in the scene collection. Re-running the script backs up an existing `BMBCStream` profile to `profile-backups/` (outside `profiles/`, so OBS does not list it as a profile).
+
 ### OBS WebSocket Connection
 
 1. In OBS, go to **Tools** → **WebSocket Server Settings**

@@ -1,0 +1,1 @@
+{ "type": "rtmp_custom", "settings": { "key": "stream", "server": "rtmp://localhost:1935/live" } }

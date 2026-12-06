@@ -83,8 +83,11 @@ export class YouTubeClient implements StreamingPlatformClient {
       this.boundStreamId = null;
       logger.info("YouTube broadcast ended", { context: { broadcastId } });
     } catch (error) {
-      // YouTube returns 403 redundantTransition if already ended — treat as success
-      if (isGoogleApiError(error) && error.code === 403) {
+      // YouTube returns 403 redundantTransition when the broadcast is already complete, which
+      // is the outcome we want, so treat it as success. Only that specific reason: a bare
+      // 403 check also swallowed quota, permission, and invalidTransition errors and logged
+      // them as "already ended", which hid the real cause of failed cleanups (2026-11-29).
+      if (isRedundantTransitionError(error)) {
         logger.info("YouTube broadcast already ended", { context: { broadcastId } });
         this.boundStreamId = null;
         return;
@@ -170,6 +173,19 @@ export class YouTubeClient implements StreamingPlatformClient {
 interface GoogleApiError {
   code: number;
   message: string;
+}
+
+/**
+ * True only for a 403 whose reason is redundantTransition. googleapis exposes the reason in
+ * the error's `errors` array; the message match is a fallback for client versions that
+ * only carry it in the text. Not verified against a live YouTube response, so if a real
+ * "already complete" error stops matching, the end-broadcast log will now show the actual
+ * reason instead of silently succeeding.
+ */
+function isRedundantTransitionError(error: unknown): boolean {
+  if (!isGoogleApiError(error) || error.code !== 403) return false;
+  const reasons = (error as { errors?: Array<{ reason?: string }> }).errors?.map((entry) => entry.reason) ?? [];
+  return reasons.includes("redundantTransition") || /redundant\s*transition/i.test(String(error.message));
 }
 
 function isGoogleApiError(error: unknown): error is GoogleApiError {

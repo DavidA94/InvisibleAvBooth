@@ -135,6 +135,18 @@ describe("YouTubeClient", () => {
       await expect(makeClient().endBroadcast("broadcast-123")).resolves.toBeUndefined();
     });
 
+    it("treats a 403 with reason redundantTransition as already ended", async () => {
+      mockLiveBroadcastsTransition.mockRejectedValue({ code: 403, message: "Redundant transition", errors: [{ reason: "redundantTransition" }] });
+
+      await expect(makeClient().endBroadcast("broadcast-123")).resolves.toBeUndefined();
+    });
+
+    it("does not treat other 403 errors as already ended", async () => {
+      mockLiveBroadcastsTransition.mockRejectedValue({ code: 403, message: "Invalid transition", errors: [{ reason: "invalidTransition" }] });
+
+      await expect(makeClient().endBroadcast("b-1")).rejects.toMatchObject({ code: "BROADCAST_END_FAILED" });
+    });
+
     it("throws BROADCAST_END_FAILED on other errors", async () => {
       mockLiveBroadcastsTransition.mockRejectedValue({ code: 500, message: "server error" });
 

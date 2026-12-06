@@ -159,7 +159,11 @@ type RelayState = "healthy" | "unhealthy" | "inactive";
 
 **OBS connection detection**: `node-media-server` emits `postPublish` and `donePublish` events when a publisher connects/disconnects. `RelayService` subscribes to these and emits `bus:relay:state:changed` accordingly. This is the mechanism for the "No Source" detection specified in Req 5.10.
 
-**Relay RTMP keepalive**: `node-media-server` is configured with `ping: 5` and `ping_timeout: 3` (seconds) at the RTMP protocol level so that OBS crashes (process killed, machine power loss) are detected within ~8 seconds. Without this, a half-open connection from a crashed OBS could leave the relay in a false "OBS connected" state for 30+ seconds (OS TCP timeout). The RTMP ping is a protocol-level heartbeat — distinct from TCP keepalive — and is the correct mechanism for `node-media-server`.
+**Relay RTMP keepalive**: `node-media-server` is configured with `ping: 5` and `ping_timeout: 15` (seconds; constants in `packages/backend/src/index.ts`) so that OBS crashes (process killed, machine power loss) are detected within ~15 seconds. Without this, a half-open connection from a crashed OBS could leave the relay in a false "OBS connected" state for 30+ seconds (OS TCP timeout).
+
+In `node-media-server` 2.7.x `ping_timeout` is **not** a ping-reply deadline: it is passed to `socket.setTimeout()`, an idle timeout that closes any RTMP session (OBS publisher or FFmpeg forwarder) that receives no bytes for that long. Dead-OBS detection time therefore equals `ping_timeout`.
+
+**Why 15s, not 3s (incident 2026-11-29):** OBS sends nothing after connecting until the encoder's next keyframe, because streaming and recording share one encoder when recording is already running. OBS Simple mode's default keyframe interval is 250 frames (8.3s at 30fps), longer than the original 3s timeout, so the relay closed OBS on every attempt and the stream looped through ~137 reconnects for ~19 minutes. 15s covers that default with margin. The `BMBCStream` OBS profile (`scripts/obs-profile/`, installed by `scripts/install-obs-profile.sh`) sets `keyint=60` (2s) so the silence is normally far shorter. Tradeoff: a crashed OBS is reported after up to ~15s instead of ~3s.
 
 **FFmpeg process management**: Each forwarder is a `child_process.spawn("ffmpeg", [...])` with args:
 
