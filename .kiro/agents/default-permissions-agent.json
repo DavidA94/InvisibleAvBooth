@@ -1,7 +1,7 @@
 {
   "name": "default-permissions-agent",
   "prompt": "See steering docs for how you operate",
-  "tools": ["read", "write", "shell", "glob", "grep", "code", "web_search", "web_fetch", "use_aws", "knowledge", "subagent", "todo_list", "introspect"],
+  "tools": ["code", "glob", "grep", "introspect", "knowledge", "read", "shell", "subagent", "todo_list", "use_aws", "web", "web_fetch", "web_search", "write"],
   "allowedTools": ["read", "shell", "glob", "grep", "code", "web_search", "web_fetch", "knowledge", "subagent", "todo_list", "introspect"],
   "toolsSettings": {
     "write": {
@@ -10,5 +10,43 @@
     "shell": {
       "allowedCommands": ["^cd(\\s|$)", "^ls(\\s|$)", "^cat(\\s|$)", "^echo(\\s|$)", "^grep(\\s|$)", "^npm(\\s|$)", "^head(\\s|$)", "^tail(\\s|$)"]
     }
+  },
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_write",
+        "match": ["**"],
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_read",
+        "effect": "allow"
+      },
+      {
+        "capability": "shell",
+        "effect": "allow"
+      },
+      {
+        "capability": "subagent",
+        "effect": "allow"
+      },
+      {
+        "capability": "web_fetch",
+        "effect": "allow"
+      },
+      {
+        "capability": "web_search",
+        "effect": "allow"
+      },
+      {
+        "capability": "skill",
+        "effect": "allow"
+      }
+    ]
+  },
+  "kiroUpgrade": {
+    "revision": 3,
+    "fingerprint": "sha256:73baa0bcec829509d0b607df4e658b5dbb959cf22090978188eca02245f89dcc",
+    "source": "sha256:7eda8d1c79fc52ca8d225548daa71b49758dfd94704c446ef4e176688da6950e"
   }
 }
