@@ -142,7 +142,10 @@ export function createPlatformRouter(database: Database, authService: AuthServic
   router.post("/admin/platforms/:platformType/oauth-start", requireRole(authService, "ADMIN"), (request, response) => {
     const platformType = request.params["platformType"]!;
     const state = randomBytes(32).toString("hex");
-    database.prepare("INSERT INTO oauth_states (state, platformType, createdAt) VALUES (?, ?, ?)").run(state, platformType, new Date().toISOString());
+    const target = (request.body as { target?: string } | undefined)?.target === "profile" ? "profile" : "page";
+    database
+      .prepare("INSERT INTO oauth_states (state, platformType, createdAt, target) VALUES (?, ?, ?, ?)")
+      .run(state, platformType, new Date().toISOString(), target);
 
     // APP_URL configures where OAuth providers redirect after authorization.
     // Defaults to https://localhost/api/auth/callback (direct to local Caddy).
@@ -159,9 +162,14 @@ export function createPlatformRouter(database: Database, authService: AuthServic
     } else {
       const appId = process.env["FACEBOOK_APP_ID"] ?? "";
       const redirectUri = encodeURIComponent(`${appUrl}/facebook`);
-      const target = (request.body as { target?: string } | undefined)?.target;
-      const scopes = target === "profile" ? "publish_video" : "publish_video,pages_manage_posts,pages_read_engagement";
-      authUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${appId}&redirect_uri=${redirectUri}&state=${state}&scope=${scopes}`;
+      // Facebook Login for Business ignores `scope` and takes its permissions and Page assets from a
+      // Configuration (config_id). When FACEBOOK_CONFIG_ID is set, use it for Page connections.
+      // Otherwise request scopes directly. `pages_show_list` is mandatory for GET /me/accounts to
+      // return Pages; without it the list is empty and the callback cannot find any Page.
+      const configId = process.env["FACEBOOK_CONFIG_ID"];
+      const scopes = target === "profile" ? "publish_video" : "publish_video,pages_show_list,pages_manage_posts,pages_read_engagement";
+      const permissionParam = target === "page" && configId ? `config_id=${encodeURIComponent(configId)}` : `scope=${scopes}`;
+      authUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${appId}&redirect_uri=${redirectUri}&state=${state}&${permissionParam}`;
     }
 
     if (!authUrl.includes("client_id=&") && authUrl.includes("client_id=")) {
@@ -188,7 +196,7 @@ function handleOAuthCallback(
   }
 
   const row = database.prepare("SELECT * FROM oauth_states WHERE state = ? AND platformType = ?").get(state, platformType) as
-    { state: string; createdAt: string } | undefined;
+    { state: string; createdAt: string; target: string | null } | undefined;
 
   // Cleanup stale states
   const cutoff = new Date(Date.now() - OAUTH_STATE_TTL_MS).toISOString();
@@ -211,7 +219,7 @@ function handleOAuthCallback(
   logger.info(`OAuth callback received for ${platformType}`, { context: { code: code.slice(0, 8) + "..." } });
 
   // Exchange code for tokens
-  void exchangeCodeForTokens(database, platformType, code, onPlatformChanged).then((success) => {
+  void exchangeCodeForTokens(database, platformType, code, onPlatformChanged, row.target === "profile" ? "profile" : "page").then((success) => {
     if (success) {
       response.redirect(`/admin/platforms/${platformType}?connected=true`);
     } else {
@@ -220,7 +228,13 @@ function handleOAuthCallback(
   });
 }
 
-async function exchangeCodeForTokens(database: Database, platformType: string, code: string, onPlatformChanged?: () => void): Promise<boolean> {
+async function exchangeCodeForTokens(
+  database: Database,
+  platformType: string,
+  code: string,
+  onPlatformChanged?: () => void,
+  target: "page" | "profile" = "page",
+): Promise<boolean> {
   try {
     const dao = new PlatformConfigDao(database);
     const appUrl = process.env["APP_URL"] ?? "https://localhost/api/auth/callback";
@@ -291,19 +305,38 @@ async function exchangeCodeForTokens(database: Database, platformType: string, c
         const meRes = await fetch(`https://graph.facebook.com/v25.0/me?fields=id,name&access_token=${accessToken}`);
         const meData = meRes.ok ? ((await meRes.json()) as { id?: string; name?: string }) : {};
 
-        // Try fetching pages — will fail or return empty if profile-only scopes
+        // Log what Facebook actually granted. A missing pages_show_list (or a Login for Business
+        // configuration without Page assets) yields an empty Page list with no error, which is
+        // otherwise indistinguishable from "user has no Pages".
+        try {
+          const permsRes = await fetch(`https://graph.facebook.com/v25.0/me/permissions?access_token=${accessToken}`);
+          const permsData = (await permsRes.json()) as { data?: Array<{ permission: string; status: string }> };
+          logger.info("Facebook granted permissions", {
+            context: { target, permissions: (permsData.data ?? []).map((p) => `${p.permission}:${p.status}`) },
+          });
+        } catch {
+          // Diagnostic only
+        }
+
         let pages: Array<{ id: string; name: string; access_token: string }> = [];
         try {
           const pagesRes = await fetch(`https://graph.facebook.com/v25.0/me/accounts?access_token=${accessToken}`);
-          if (pagesRes.ok) {
-            const pagesData = (await pagesRes.json()) as { data?: Array<{ id: string; name: string; access_token: string }> };
-            pages = pagesData.data ?? [];
-          }
-        } catch {
-          // No page access — profile-only flow
+          const pagesData = (await pagesRes.json()) as {
+            data?: Array<{ id: string; name: string; access_token: string }>;
+            error?: { message: string; code: number };
+          };
+          pages = pagesRes.ok ? (pagesData.data ?? []) : [];
+          logger.info("Facebook Pages lookup", {
+            context: { target, httpStatus: pagesRes.status, pageCount: pages.length, ...(pagesData.error && { error: pagesData.error }) },
+          });
+        } catch (error) {
+          logger.warn("Facebook Pages lookup failed", { context: { error: String(error) } });
         }
 
-        if (pages.length === 1) {
+        if (target === "profile") {
+          // Explicit profile request. Privacy defaults to "SELF" (only the admin can see it).
+          metadata = { targetType: "user", userId: meData.id, userName: meData.name, privacy: "SELF" };
+        } else if (pages.length === 1) {
           // Auto-select the single Page
           accessToken = pages[0]!.access_token;
           metadata = { targetType: "page", pageId: pages[0]!.id, pageName: pages[0]!.name };
@@ -317,12 +350,15 @@ async function exchangeCodeForTokens(database: Database, platformType: string, c
             pages: pages.map((p) => ({ id: p.id, name: p.name, access_token: p.access_token })),
           };
         } else {
-          // No Pages — use User profile with privacy default "SELF" (safe for testing)
-          metadata = { targetType: "user", userId: meData.id, userName: meData.name, privacy: "SELF" };
+          // A Page was requested but none came back. Falling back to the profile here is what made
+          // streams silently go to the personal profile; fail so the admin sees the real problem.
+          logger.error("Facebook connect requested a Page but no Pages were returned", { context: { target } });
+          return false;
         }
       } catch {
-        // Fallback: store as user profile
-        metadata = { targetType: "user", privacy: "SELF" };
+        // Could not read the Facebook account at all; do not guess a target.
+        logger.error("Facebook account lookup failed");
+        return false;
       }
     }
 

@@ -119,19 +119,59 @@ describe("OAuth token exchange", () => {
     expect(res.headers["location"]).toContain("connected=true");
   });
 
-  it("exchanges Facebook code for tokens and stores config", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: "fb-access", expires_in: 5184000 }),
+  /** Routes Graph API calls by URL so each endpoint returns its own payload. */
+  function mockFacebookGraph(pages: Array<{ id: string; name: string; access_token: string }>): void {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      let body: unknown = { access_token: "fb-access", expires_in: 5184000 };
+      if (url.includes("/me/accounts")) body = { data: pages };
+      else if (url.includes("/me/permissions")) body = { data: [{ permission: "pages_show_list", status: "granted" }] };
+      else if (url.includes("/me?")) body = { id: "user-1", name: "Test User" };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
     }) as unknown as typeof fetch;
+  }
 
+  async function connectFacebook(target?: "profile" | "page"): Promise<{ location: string; config: Record<string, unknown> }> {
+    const previousAppId = process.env["FACEBOOK_APP_ID"];
+    process.env["FACEBOOK_APP_ID"] = "test-app-id";
     const cookie = await loginAsAdmin(s.agent, s.ctx.authService);
-    const stateRes = await s.agent.post("/api/admin/platforms/facebook/oauth-start").set("Cookie", cookie);
-    const { state } = stateRes.body;
+    const stateRes = await s.agent
+      .post("/api/admin/platforms/facebook/oauth-start")
+      .set("Cookie", cookie)
+      .send(target ? { target } : {});
+    const res = await s.agent.get(`/api/auth/callback/facebook?state=${stateRes.body.state}&code=fb-code`).redirects(0);
+    const configRes = await s.agent.get("/api/admin/platforms/facebook").set("Cookie", cookie);
+    if (previousAppId === undefined) delete process.env["FACEBOOK_APP_ID"];
+    else process.env["FACEBOOK_APP_ID"] = previousAppId;
+    return { location: res.headers["location"] as string, config: configRes.body as Record<string, unknown> };
+  }
 
-    const res = await s.agent.get(`/api/auth/callback/facebook?state=${state}&code=fb-code`).redirects(0);
-    expect(res.status).toBe(302);
-    expect(res.headers["location"]).toContain("connected=true");
+  it("auto-selects the single Page when connecting a Page", async () => {
+    mockFacebookGraph([{ id: "page-1", name: "My Church", access_token: "page-token" }]);
+    const { location, config } = await connectFacebook("page");
+    expect(location).toContain("connected=true");
+    expect(config["metadata"]).toMatchObject({ targetType: "page", pageId: "page-1", pageName: "My Church" });
+  });
+
+  it("stores a pending selection when several Pages are returned", async () => {
+    mockFacebookGraph([
+      { id: "page-1", name: "A", access_token: "t1" },
+      { id: "page-2", name: "B", access_token: "t2" },
+    ]);
+    const { config } = await connectFacebook("page");
+    expect(config["metadata"]).toMatchObject({ targetType: "pending" });
+  });
+
+  it("fails instead of falling back to the profile when a Page was requested but none returned", async () => {
+    mockFacebookGraph([]);
+    const { location, config } = await connectFacebook("page");
+    expect(location).toContain("error=token_exchange_failed");
+    expect(config["error"]).toBeDefined();
+  });
+
+  it("connects the personal profile only when explicitly requested", async () => {
+    mockFacebookGraph([{ id: "page-1", name: "My Church", access_token: "page-token" }]);
+    const { config } = await connectFacebook("profile");
+    expect(config["metadata"]).toMatchObject({ targetType: "user", userId: "user-1" });
   });
 
   it("redirects with error when YouTube token exchange fails", async () => {
@@ -186,7 +226,19 @@ describe("OAuth start", () => {
     const res = await s.agent.post("/api/admin/platforms/facebook/oauth-start").set("Cookie", cookie);
     expect(res.status).toBe(200);
     expect(res.body.authUrl).toContain("pages_manage_posts");
+    expect(res.body.authUrl).toContain("pages_show_list");
     delete process.env["FACEBOOK_APP_ID"];
+  });
+
+  it("facebook oauth-start uses config_id instead of scope for Pages when FACEBOOK_CONFIG_ID is set", async () => {
+    process.env["FACEBOOK_APP_ID"] = "test-app-id";
+    process.env["FACEBOOK_CONFIG_ID"] = "cfg-123";
+    const cookie = await loginAsAdmin(s.agent, s.ctx.authService);
+    const res = await s.agent.post("/api/admin/platforms/facebook/oauth-start").set("Cookie", cookie).send({ target: "page" });
+    expect(res.body.authUrl).toContain("config_id=cfg-123");
+    expect(res.body.authUrl).not.toContain("scope=");
+    delete process.env["FACEBOOK_APP_ID"];
+    delete process.env["FACEBOOK_CONFIG_ID"];
   });
 });
 

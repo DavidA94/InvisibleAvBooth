@@ -154,6 +154,7 @@ Each installation needs its own Meta app.
 1. In the left sidebar, click **App Review** → **Permissions and Features**
 2. Find and request **Standard Access** for:
    - `publish_video` — required for live streaming
+   - `pages_show_list` — required to list the Pages you manage. Without it, Facebook returns an empty Page list and the connection fails with "token exchange failed"
    - `pages_manage_posts` — required if streaming to a Page
    - `pages_read_engagement` — required for reading Page info
 3. In development mode, these permissions work immediately for app admins and test users
@@ -166,6 +167,17 @@ Each installation needs its own Meta app.
    - Set **Valid OAuth Redirect URIs** to: `https://localhost/api/auth/callback/facebook`
      (or your relay domain — see step 7)
    - Save changes
+
+### Facebook Login for Business configuration (recommended for Pages)
+
+New Business-type apps use Facebook Login for Business, which **ignores the `scope` parameter** and takes permissions and Page assets from a _Configuration_ instead.
+
+1. **Facebook Login for Business** → **Configurations** → **Create configuration**
+2. Token type: **User access token**
+3. Assets: select **Pages**. Permissions: `publish_video`, `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`
+4. Copy the **Configuration ID** into `.env` as `FACEBOOK_CONFIG_ID`
+
+When `FACEBOOK_CONFIG_ID` is set, "Connect Facebook Page" uses it. "Connect My Profile" always uses plain scopes. If the connection fails, check `logs/app.log` for the "Facebook granted permissions" and "Facebook Pages lookup" entries.
 
 ### Get credentials
 
@@ -635,20 +647,21 @@ After rotating the key:
 
 All variables are set in `packages/backend/.env`. The file is gitignored and loaded automatically on startup.
 
-| Variable                | Required | Default                                 | Description                                               |
-| ----------------------- | -------- | --------------------------------------- | --------------------------------------------------------- |
-| `DEVICE_SECRET_KEY`     | Yes      | —                                       | 64-character hex string for AES-256-GCM encryption        |
-| `YOUTUBE_CLIENT_ID`     | Yes      | —                                       | Google Cloud OAuth client ID                              |
-| `YOUTUBE_CLIENT_SECRET` | Yes      | —                                       | Google Cloud OAuth client secret                          |
-| `FACEBOOK_APP_ID`       | Yes      | —                                       | Meta app ID                                               |
-| `FACEBOOK_APP_SECRET`   | Yes      | —                                       | Meta app secret                                           |
-| `APP_URL`               | No       | `https://localhost/api/auth/callback`   | OAuth redirect base URL (set when using a relay)          |
-| `PORT`                  | No       | `3001`                                  | Backend server port                                       |
-| `NODE_ENV`              | No       | `development`                           | `production` enables optimizations                        |
-| `LOG_LEVEL`             | No       | `info`                                  | `debug`, `info`, `warn`, or `error`                       |
-| `JWT_SECRET`            | No       | Dev: insecure fallback. Prod: generated | Secret for signing JWT tokens (see Running in Production) |
-| `BCRYPT_ROUNDS`         | No       | `12`                                    | Password hashing rounds (lower = faster, less secure)     |
-| `RELAY_PORT`            | No       | `1935`                                  | Local RTMP relay port                                     |
+| Variable                | Required | Default                                 | Description                                                 |
+| ----------------------- | -------- | --------------------------------------- | ----------------------------------------------------------- |
+| `DEVICE_SECRET_KEY`     | Yes      | —                                       | 64-character hex string for AES-256-GCM encryption          |
+| `YOUTUBE_CLIENT_ID`     | Yes      | —                                       | Google Cloud OAuth client ID                                |
+| `YOUTUBE_CLIENT_SECRET` | Yes      | —                                       | Google Cloud OAuth client secret                            |
+| `FACEBOOK_APP_ID`       | Yes      | —                                       | Meta app ID                                                 |
+| `FACEBOOK_APP_SECRET`   | Yes      | —                                       | Meta app secret                                             |
+| `FACEBOOK_CONFIG_ID`    | No       | —                                       | Facebook Login for Business configuration ID (Page connect) |
+| `APP_URL`               | No       | `https://localhost/api/auth/callback`   | OAuth redirect base URL (set when using a relay)            |
+| `PORT`                  | No       | `3001`                                  | Backend server port                                         |
+| `NODE_ENV`              | No       | `development`                           | `production` enables optimizations                          |
+| `LOG_LEVEL`             | No       | `info`                                  | `debug`, `info`, `warn`, or `error`                         |
+| `JWT_SECRET`            | No       | Dev: insecure fallback. Prod: generated | Secret for signing JWT tokens (see Running in Production)   |
+| `BCRYPT_ROUNDS`         | No       | `12`                                    | Password hashing rounds (lower = faster, less secure)       |
+| `RELAY_PORT`            | No       | `1935`                                  | Local RTMP relay port                                       |
 
 ---
 

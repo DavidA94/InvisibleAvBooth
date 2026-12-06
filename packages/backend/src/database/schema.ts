@@ -126,6 +126,19 @@ export function applySchema(database: Database): void {
 
   migrateMetadataTemplates(database);
   migrateDashboardSchema(database);
+  migrateOAuthStates(database);
+}
+
+/**
+ * Adds oauth_states.target. The Facebook callback needs to know whether the admin asked for a
+ * Page or a personal profile, so it can fail loudly when a Page was requested but none came back
+ * instead of silently streaming to the profile.
+ */
+function migrateOAuthStates(database: Database): void {
+  const columns = database.pragma("table_info(oauth_states)") as Array<{ name: string }>;
+  if (!columns.some((col) => col.name === "target")) {
+    database.exec(`ALTER TABLE oauth_states ADD COLUMN target TEXT`);
+  }
 }
 
 /**
