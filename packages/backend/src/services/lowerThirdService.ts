@@ -390,21 +390,58 @@ export class LowerThirdService {
       return this.isTemplateResolvable(template, manifest);
     });
 
-    // Add newly resolvable templates
+    // Add newly resolvable templates, and refresh the ones already in the library.
     for (const template of templates) {
       if (!this.isTemplateResolvable(template, manifest)) continue;
-      if (this.library.some((item) => item.templateId === template.id)) continue;
 
       const item = this.buildTemplateItem(template, manifest);
-      if (item) {
+      if (!item) continue;
+
+      const index = this.library.findIndex((existing) => existing.templateId === template.id);
+      if (index === -1) {
         this.library.push(item);
         if (item.type === "Scripture" && this.overlayConnected) {
           this.requestMeasurement(item);
         }
+      } else {
+        this._refreshTemplateItem(index, item);
       }
     }
 
     this.emitState();
+  }
+
+  /**
+   * Bring an existing template-derived library item in line with the current manifest and template.
+   *
+   * Template items are a pure function of (template, manifest), so they must follow the manifest. Before
+   * this existed, an item was built once and never touched again: changing the speaker from "CJ" to "BA"
+   * left "CJ" in the Speaker lower third until the manifest was cleared.
+   *
+   * When the content changed the item is REPLACED IN PLACE with a fresh id instead of mutated:
+   *  - The on-air copy shares the library item's id (see `_buildActiveCopy`). Keeping the id would make
+   *    the row claim to be on air with text that is not on screen, and a late `reportPages` for the new
+   *    scripture would overwrite the on-air item's page breakdown. A new id keeps what is on air frozen
+   *    and offers the updated text as a normal, not-yet-shown item.
+   *  - `used` resets for free, since the volunteer has not shown this text yet.
+   *  - The list position is kept so rows do not jump while the volunteer is reaching for one.
+   * When nothing changed the item is left alone, so the id, `used` flag and measured pages survive
+   * unrelated manifest edits (e.g. changing only the stream title template).
+   */
+  _refreshTemplateItem(index: number, fresh: LowerThirdItem): void {
+    const existing = this.library[index]!;
+    const unchanged =
+      existing.type === fresh.type &&
+      existing.autoDismissMs === fresh.autoDismissMs &&
+      existing.templateName === fresh.templateName &&
+      JSON.stringify(existing.content) === JSON.stringify(fresh.content);
+    if (unchanged) return;
+
+    this.clearMeasurementTimeout(existing.id);
+    this.library[index] = { ...fresh, createdAt: existing.createdAt };
+    if (fresh.type === "Scripture" && this.overlayConnected) {
+      this.requestMeasurement(fresh);
+    }
   }
 
   private isTemplateResolvable(template: MetadataTemplateRow, manifest: SessionManifestFields): boolean {
@@ -425,12 +462,13 @@ export class LowerThirdService {
 
   private buildTemplateItem(template: MetadataTemplateRow, manifest: SessionManifestFields): LowerThirdItem | null {
     const json = JSON.parse(template.formatString) as Record<string, string>;
+    // replaceAll: a template may use a token more than once (e.g. "{Speaker} - {Speaker}").
     const interpolate = (text: string): string =>
       text
-        .replace("{Speaker}", manifest.speaker ?? "")
-        .replace("{Title}", manifest.title ?? "")
-        .replace("{Date}", new Date().toISOString().slice(0, 10))
-        .replace("{Scripture}", manifest.scripture ? formatScripture(manifest.scripture) : "");
+        .replaceAll("{Speaker}", manifest.speaker ?? "")
+        .replaceAll("{Title}", manifest.title ?? "")
+        .replaceAll("{Date}", new Date().toISOString().slice(0, 10))
+        .replaceAll("{Scripture}", manifest.scripture ? formatScripture(manifest.scripture) : "");
 
     let content: TitleContent | TitleSubtitleContent | ScriptureContent;
     const type = template.lowerThirdType as LowerThirdType;

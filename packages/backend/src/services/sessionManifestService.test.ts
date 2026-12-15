@@ -90,6 +90,17 @@ describe("SessionManifestService.update", () => {
     expect(service.get()).toMatchObject({ speaker: "John", title: "Grace" });
   });
 
+  it("removes a template selection when its id is sent empty", () => {
+    const service = makeService();
+    service.update({ speaker: "John", titleTemplateId: "t1", descriptionTemplateId: "d1" }, actor);
+
+    service.update({ descriptionTemplateId: "" }, actor);
+
+    const manifest = service.get();
+    expect(manifest).not.toHaveProperty("descriptionTemplateId");
+    expect(manifest).toMatchObject({ speaker: "John", titleTemplateId: "t1" });
+  });
+
   it("emits session:manifest:updated on EventBus", () => {
     const service = makeService();
     const handler = vi.fn();

@@ -5,6 +5,7 @@ import Select from "react-select";
 import { CTS_SESSION_MANIFEST_UPDATE, interpolateTemplate } from "@invisible-av-booth/shared";
 import { darkSelectStyles } from "../theme/selectStyles";
 import { useStore } from "../store";
+import { STORAGE_KEY_MANIFEST_TITLE_TEMPLATE, STORAGE_KEY_MANIFEST_DESCRIPTION_TEMPLATE } from "../constants/storageKeys";
 import { useSocket } from "../providers/SocketProvider";
 import { Modal } from "./Modal";
 import { ScriptureReferenceInput } from "./scripture/ScriptureReferenceInput";
@@ -33,8 +34,10 @@ interface SessionManifestModalProps {
   onClose: () => void;
 }
 
-const LS_TITLE_TEMPLATE_KEY = "manifest_titleTemplateId";
-const LS_DESC_TEMPLATE_KEY = "manifest_descriptionTemplateId";
+function rememberTemplate(key: string, id: string): void {
+  if (id) localStorage.setItem(key, id);
+  else localStorage.removeItem(key);
+}
 
 export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalProps): ReactNode {
   const storeManifest = useStore((s) => s.manifest);
@@ -53,20 +56,15 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
   const [descPopoverEvent, setDescPopoverEvent] = useState<Event | undefined>(undefined);
 
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [titleTemplateId, setTitleTemplateId] = useState<string>(() => localStorage.getItem(LS_TITLE_TEMPLATE_KEY) ?? "");
-  const [descriptionTemplateId, setDescriptionTemplateId] = useState<string>(() => localStorage.getItem(LS_DESC_TEMPLATE_KEY) ?? "");
-
-  const handleTitleTemplateChange = (id: string): void => {
-    setTitleTemplateId(id);
-    if (id) localStorage.setItem(LS_TITLE_TEMPLATE_KEY, id);
-    else localStorage.removeItem(LS_TITLE_TEMPLATE_KEY);
-  };
-
-  const handleDescriptionTemplateChange = (id: string): void => {
-    setDescriptionTemplateId(id);
-    if (id) localStorage.setItem(LS_DESC_TEMPLATE_KEY, id);
-    else localStorage.removeItem(LS_DESC_TEMPLATE_KEY);
-  };
+  // The template selections are DRAFT state, like the text fields: they start from what the server has
+  // applied (see the sync effect below) and only become real on Save. They were once written to
+  // localStorage on every dropdown change and read back in preference to the manifest, so a cancelled
+  // choice (or a stale tab) reopened as if it were the applied one. localStorage is now only a fallback
+  // for "nothing applied yet" (spec Req 4.9) and is written only after a successful Save.
+  // `null` means "no explicit choice yet", which lets a lone template be used by default; "" is an
+  // explicit "none" and must stay none.
+  const [draftTitleTemplateId, setTitleTemplateId] = useState<string | null>(null);
+  const [draftDescriptionTemplateId, setDescriptionTemplateId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -75,12 +73,7 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
       try {
         const response = await fetch("/api/templates", { credentials: "include" });
         if (response.ok && !cancelled) {
-          const data = (await response.json()) as Template[];
-          setTemplates(data);
-          const titleList = data.filter((t) => t.category === "title");
-          const descList = data.filter((t) => t.category === "description");
-          if (titleList.length === 1 && !titleTemplateId) setTitleTemplateId(titleList[0]!.id);
-          if (descList.length === 1 && !descriptionTemplateId) setDescriptionTemplateId(descList[0]!.id);
+          setTemplates((await response.json()) as Template[]);
         }
       } catch {
         /* templates optional */
@@ -89,10 +82,15 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
     return () => {
       cancelled = true;
     };
-  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const titleTemplates = useMemo(() => templates.filter((t) => t.category === "title"), [templates]);
   const descriptionTemplates = useMemo(() => templates.filter((t) => t.category === "description"), [templates]);
+
+  // When a category has exactly one template there is nothing to choose, so it is used without the
+  // volunteer having to pick it. Derived (not stored) so it cannot be wiped by the sync effect below.
+  const titleTemplateId = draftTitleTemplateId ?? (titleTemplates.length === 1 ? titleTemplates[0]!.id : "");
+  const descriptionTemplateId = draftDescriptionTemplateId ?? (descriptionTemplates.length === 1 ? descriptionTemplates[0]!.id : "");
 
   const titleOptions: TemplateOption[] = useMemo(() => titleTemplates.map((t) => ({ value: t.id, label: t.name })), [titleTemplates]);
   const descOptions: TemplateOption[] = useMemo(() => descriptionTemplates.map((t) => ({ value: t.id, label: t.name })), [descriptionTemplates]);
@@ -123,6 +121,8 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
 
   useEffect(() => {
     if (isOpen) {
+      setTitleTemplateId(storeManifest.titleTemplateId ?? localStorage.getItem(STORAGE_KEY_MANIFEST_TITLE_TEMPLATE));
+      setDescriptionTemplateId(storeManifest.descriptionTemplateId ?? localStorage.getItem(STORAGE_KEY_MANIFEST_DESCRIPTION_TEMPLATE));
       setSpeaker(storeManifest.speaker ?? "");
       setTitle(storeManifest.title ?? "");
       if (storeManifest.scripture) {
@@ -145,8 +145,11 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
     setSaving(true);
     setError("");
     const patch: Partial<SessionManifest> = { ...draftManifest };
-    if (titleTemplateId) patch.titleTemplateId = titleTemplateId;
-    if (descriptionTemplateId) patch.descriptionTemplateId = descriptionTemplateId;
+    // Only send template ids that differ from what is applied. An empty string means "deselected" and is
+    // the only way to remove one (the server merges patches). Sending unchanged ids would also keep the
+    // patch from ever being empty, and an empty patch is how "Clear All" + Save reaches the server.
+    if (titleTemplateId !== (storeManifest.titleTemplateId ?? "")) patch.titleTemplateId = titleTemplateId;
+    if (descriptionTemplateId !== (storeManifest.descriptionTemplateId ?? "")) patch.descriptionTemplateId = descriptionTemplateId;
     const timeout = setTimeout(() => {
       setSaving(false);
       setError("Save failed — check your connection and try again.");
@@ -154,8 +157,11 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
     socket.emit(CTS_SESSION_MANIFEST_UPDATE, patch, (result: CommandResult) => {
       clearTimeout(timeout);
       setSaving(false);
-      if (result.success) onClose();
-      else setError(result.error);
+      if (result.success) {
+        rememberTemplate(STORAGE_KEY_MANIFEST_TITLE_TEMPLATE, titleTemplateId);
+        rememberTemplate(STORAGE_KEY_MANIFEST_DESCRIPTION_TEMPLATE, descriptionTemplateId);
+        onClose();
+      } else setError(result.error);
     });
   };
 
@@ -208,7 +214,7 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
                 <Select<TemplateOption>
                   options={titleOptions}
                   value={titleOptions.find((o) => o.value === titleTemplateId) ?? null}
-                  onChange={(opt) => handleTitleTemplateChange(opt?.value ?? "")}
+                  onChange={(opt) => setTitleTemplateId(opt?.value ?? "")}
                   placeholder="— Select —"
                   styles={darkSelectStyles<TemplateOption>()}
                   isClearable
@@ -221,7 +227,7 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
                 <Select<TemplateOption>
                   options={descOptions}
                   value={descOptions.find((o) => o.value === descriptionTemplateId) ?? null}
-                  onChange={(opt) => handleDescriptionTemplateChange(opt?.value ?? "")}
+                  onChange={(opt) => setDescriptionTemplateId(opt?.value ?? "")}
                   placeholder="— Select —"
                   styles={darkSelectStyles<TemplateOption>()}
                   isClearable

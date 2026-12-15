@@ -60,6 +60,10 @@ export class SessionManifestService {
 
   update(patch: Partial<SessionManifest>, actor: JwtPayload): Result<SessionManifest, never> {
     this.manifest = { ...this.manifest, ...patch };
+    // An empty template id means "deselected". Without this a template could be chosen but never
+    // unchosen: the patch is a merge, and a missing key is indistinguishable from "unchanged".
+    if (this.manifest.titleTemplateId === "") delete this.manifest.titleTemplateId;
+    if (this.manifest.descriptionTemplateId === "") delete this.manifest.descriptionTemplateId;
     this.recompute();
 
     eventBus.emit(BUS_SESSION_MANIFEST_UPDATED, {

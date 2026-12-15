@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "../test/ionicMocks";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SessionManifestModal } from "./SessionManifestModal";
 import { useStore } from "../store";
@@ -120,8 +120,6 @@ describe("SessionManifestModal", () => {
   });
 
   it("auto-selects the only title template when fetched", async () => {
-    localStorage.removeItem("manifest_titleTemplateId");
-    localStorage.removeItem("manifest_descriptionTemplateId");
     mockTemplates([{ id: "only-title", name: "The One", category: "title", formatString: "{Speaker}" }]);
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
@@ -131,8 +129,7 @@ describe("SessionManifestModal", () => {
   });
 
   it("auto-selects the only description template when fetched", async () => {
-    localStorage.setItem("manifest_titleTemplateId", "t1");
-    localStorage.removeItem("manifest_descriptionTemplateId");
+    useStore.setState({ manifest: { titleTemplateId: "t1" } });
     mockTemplates([
       { id: "t1", name: "Title", category: "title", formatString: "{Title}" },
       { id: "only-desc", name: "OnlyDesc", category: "description", formatString: "{Speaker}" },
@@ -145,7 +142,7 @@ describe("SessionManifestModal", () => {
 
   it("Save shows error on failed ack", async () => {
     mockTemplates();
-    localStorage.setItem("manifest_titleTemplateId", "t1");
+    useStore.setState({ manifest: { titleTemplateId: "t1" } });
     mockEmit.mockImplementation((_e: string, _d: unknown, ack: (r: CommandResult) => void) => ack({ success: false, error: "Server rejected" }));
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_SAVE));
@@ -157,7 +154,7 @@ describe("SessionManifestModal", () => {
 
   it("Save shows timeout error when ack does not arrive", async () => {
     mockTemplates();
-    localStorage.setItem("manifest_titleTemplateId", "t1");
+    useStore.setState({ manifest: { titleTemplateId: "t1" } });
     // Capture the ack so we can verify timeout path without invoking it
     mockEmit.mockImplementation(() => {
       // intentionally never call the ack
@@ -179,9 +176,8 @@ describe("SessionManifestModal", () => {
 
   it("Clear All resets speaker/title/scripture fields", async () => {
     mockTemplates([{ id: "t1", name: "T", category: "title", formatString: "{Speaker} {Title}" }]);
-    localStorage.setItem("manifest_titleTemplateId", "t1");
     useStore.setState({
-      manifest: { speaker: "John", title: "Grace" },
+      manifest: { speaker: "John", title: "Grace", titleTemplateId: "t1" },
     });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
@@ -193,9 +189,8 @@ describe("SessionManifestModal", () => {
 
   it("restores scripture from store manifest when opened", async () => {
     mockTemplates([{ id: "t1", name: "Title", category: "title", formatString: "{Scripture}" }]);
-    localStorage.setItem("manifest_titleTemplateId", "t1");
     useStore.setState({
-      manifest: { scripture: { bookId: 1, chapter: 3, verse: 16, verseEnd: 17 } },
+      manifest: { titleTemplateId: "t1", scripture: { bookId: 1, chapter: 3, verse: 16, verseEnd: 17 } },
     });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
@@ -212,8 +207,7 @@ describe("SessionManifestModal", () => {
       { id: "t1", name: "Title", category: "title", formatString: "{Speaker}" },
       { id: "none", name: "None", category: "description", formatString: "" },
     ]);
-    localStorage.setItem("manifest_titleTemplateId", "t1");
-    localStorage.setItem("manifest_descriptionTemplateId", "none");
+    useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "none" } });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
       expect(screen.getByText(/No description template selected/)).toBeInTheDocument();
@@ -222,7 +216,7 @@ describe("SessionManifestModal", () => {
 
   it("typing into Speaker field updates the preview", async () => {
     mockTemplates([{ id: "t1", name: "Title", category: "title", formatString: "Speaker: {Speaker}" }]);
-    localStorage.setItem("manifest_titleTemplateId", "t1");
+    useStore.setState({ manifest: { titleTemplateId: "t1" } });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
       expect(screen.getByLabelText(/Speaker/i)).toBeInTheDocument();
@@ -236,7 +230,7 @@ describe("SessionManifestModal", () => {
 
   it("typing into Title field updates the preview", async () => {
     mockTemplates([{ id: "t1", name: "Title", category: "title", formatString: "Sermon: {Title}" }]);
-    localStorage.setItem("manifest_titleTemplateId", "t1");
+    useStore.setState({ manifest: { titleTemplateId: "t1" } });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     await waitFor(() => {
       expect(screen.getByLabelText(/Sermon Title/i)).toBeInTheDocument();
@@ -245,5 +239,134 @@ describe("SessionManifestModal", () => {
     await waitFor(() => {
       expect(screen.getByText(/Sermon: Grace/)).toBeInTheDocument();
     });
+  });
+});
+
+describe("SessionManifestModal template selection reflects the applied manifest", () => {
+  const twoTitlesTwoDescriptions = [
+    { id: "t1", name: "Sermon", category: "title", formatString: "{Speaker}" },
+    { id: "t2", name: "Announcement", category: "title", formatString: "{Title}" },
+    { id: "d1", name: "Plain", category: "description", formatString: "Plain {Speaker}" },
+    { id: "d2", name: "Verse", category: "description", formatString: "Verse {Speaker}" },
+  ];
+
+  function selectOption(testId: string, label: string): void {
+    const container = screen.getByTestId(testId);
+    // react-select opens on mouse down on its control
+    fireEvent.keyDown(container.querySelector("input")!, { key: "ArrowDown" });
+    fireEvent.click(screen.getByText(label));
+  }
+
+  it("shows the applied templates, not a previous or other tablet's choice", async () => {
+    localStorage.setItem("manifest_titleTemplateId", "t2");
+    localStorage.setItem("manifest_descriptionTemplateId", "d2");
+    mockTemplates(twoTitlesTwoDescriptions);
+    useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId(TEST_ID_MANIFEST_TITLE_TEMPLATE)).toHaveTextContent("Sermon");
+      expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain");
+    });
+    localStorage.clear();
+  });
+
+  it("falls back to the last saved templates on this device when none are applied", async () => {
+    localStorage.setItem("manifest_titleTemplateId", "t2");
+    localStorage.setItem("manifest_descriptionTemplateId", "d2");
+    mockTemplates(twoTitlesTwoDescriptions);
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId(TEST_ID_MANIFEST_TITLE_TEMPLATE)).toHaveTextContent("Announcement");
+      expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Verse");
+    });
+    localStorage.clear();
+  });
+
+  it("does not remember a choice that was cancelled, and remembers one that was saved", async () => {
+    localStorage.clear();
+    mockTemplates(twoTitlesTwoDescriptions);
+    mockEmit.mockImplementation((_e: string, _d: unknown, ack: (r: CommandResult) => void) => ack({ success: true }));
+    useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    const { rerender } = render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    selectOption(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE, "Verse");
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_CANCEL));
+    expect(localStorage.getItem("manifest_descriptionTemplateId")).toBeNull();
+
+    rerender(<SessionManifestModal isOpen={false} onClose={onClose} />);
+    rerender(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_SAVE));
+    expect(localStorage.getItem("manifest_descriptionTemplateId")).toBe("d1");
+    localStorage.clear();
+  });
+
+  it("discards a cancelled change when the modal is reopened", async () => {
+    mockTemplates(twoTitlesTwoDescriptions);
+    useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    const { rerender } = render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    selectOption(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE, "Verse");
+    expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Verse");
+
+    rerender(<SessionManifestModal isOpen={false} onClose={onClose} />);
+    rerender(<SessionManifestModal isOpen={true} onClose={onClose} />);
+
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+  });
+
+  it("follows a template change saved from another tablet", async () => {
+    mockTemplates(twoTitlesTwoDescriptions);
+    useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    act(() => useStore.setState({ manifest: { titleTemplateId: "t1", descriptionTemplateId: "d2" } }));
+
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Verse"));
+  });
+
+  it("sends only the template that changed", async () => {
+    mockTemplates(twoTitlesTwoDescriptions);
+    mockEmit.mockImplementation((_e: string, _d: unknown, ack: (r: CommandResult) => void) => ack({ success: true }));
+    useStore.setState({ manifest: { speaker: "BA", titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    selectOption(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE, "Verse");
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_SAVE));
+
+    expect(mockEmit).toHaveBeenCalledWith(expect.any(String), { speaker: "BA", descriptionTemplateId: "d2" }, expect.any(Function));
+  });
+
+  it("sends an empty id when a template is deselected so the server removes it", async () => {
+    mockTemplates(twoTitlesTwoDescriptions);
+    mockEmit.mockImplementation((_e: string, _d: unknown, ack: (r: CommandResult) => void) => ack({ success: true }));
+    useStore.setState({ manifest: { speaker: "BA", titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    // react-select clears with Backspace on the focused, empty input
+    fireEvent.keyDown(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE).querySelector("input")!, { key: "Backspace" });
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_SAVE));
+
+    expect(mockEmit).toHaveBeenCalledWith(expect.any(String), { speaker: "BA", descriptionTemplateId: "" }, expect.any(Function));
+  });
+
+  it("Clear All then Save still sends an empty patch when the templates are unchanged", async () => {
+    mockTemplates(twoTitlesTwoDescriptions);
+    mockEmit.mockImplementation((_e: string, _d: unknown, ack: (r: CommandResult) => void) => ack({ success: true }));
+    useStore.setState({ manifest: { speaker: "BA", titleTemplateId: "t1", descriptionTemplateId: "d1" } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId(TEST_ID_MANIFEST_DESCRIPTION_TEMPLATE)).toHaveTextContent("Plain"));
+
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_CLEAR));
+    fireEvent.click(screen.getByTestId(TEST_ID_MANIFEST_SAVE));
+
+    expect(mockEmit).toHaveBeenCalledWith(expect.any(String), {}, expect.any(Function));
   });
 });

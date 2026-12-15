@@ -655,6 +655,88 @@ describe("template resolution", () => {
     expect(templates[0]!.content).toEqual({ title: "Welcome" });
   });
 
+  describe("following manifest changes", () => {
+    beforeEach(() => {
+      seedLowerThirdTemplate({ type: "Title", formatString: '{"title":"{Speaker}"}', name: "Speaker" });
+      service.destroy();
+      service = new LowerThirdService(dao, database, manifestService);
+      service.setSendToOverlay(sendToOverlay);
+      service.setOverlayConnected(true);
+    });
+
+    const templateItems = () => service.getLibrary().filter((i) => i.source === "template");
+
+    it("updates the template item when the speaker changes", () => {
+      manifestService.update({ speaker: "CJ" }, actor);
+      expect(templateItems()[0]!.content).toEqual({ title: "CJ" });
+
+      manifestService.update({ speaker: "BA" }, actor);
+
+      expect(templateItems()).toHaveLength(1);
+      expect(templateItems()[0]!.content).toEqual({ title: "BA" });
+    });
+
+    it("keeps the item identity and used flag when the content did not change", () => {
+      manifestService.update({ speaker: "CJ" }, actor);
+      const before = templateItems()[0]!;
+      service.activate(before.id, true);
+      service.dismissActive();
+      service.reportPhase("hidden");
+
+      manifestService.update({ title: "Unrelated" }, actor);
+
+      const after = templateItems()[0]!;
+      expect(after.id).toBe(before.id);
+      expect(after.used).toBe(true);
+    });
+
+    it("offers the updated text as a not-yet-shown item and keeps its list position", () => {
+      service.addToLibrary({ type: "Title", content: { title: "Volunteer" } });
+      manifestService.update({ speaker: "CJ" }, actor);
+      const before = templateItems()[0]!;
+      service.activate(before.id, true);
+      const indexBefore = service.getLibrary().findIndex((i) => i.templateId === before.templateId);
+
+      manifestService.update({ speaker: "BA" }, actor);
+
+      const after = templateItems()[0]!;
+      expect(after.id).not.toBe(before.id);
+      expect(after.used).toBe(false);
+      expect(service.getLibrary().findIndex((i) => i.templateId === after.templateId)).toBe(indexBefore);
+    });
+
+    it("does not change what is on air", () => {
+      manifestService.update({ speaker: "CJ" }, actor);
+      service.activate(templateItems()[0]!.id, true);
+
+      manifestService.update({ speaker: "BA" }, actor);
+
+      expect(service.getActive()!.content).toEqual({ title: "CJ" });
+      expect(templateItems()[0]!.content).toEqual({ title: "BA" });
+    });
+
+    it("re-measures a scripture item when the reference changes", () => {
+      seedLowerThirdTemplate({ type: "Scripture", formatString: '{"title":"{Scripture}"}', name: "Scripture" });
+      manifestService.update({ scripture: { bookId: 1, chapter: 1, verse: 1, verseEnd: 2 } }, actor);
+      sendToOverlay.mockClear();
+
+      manifestService.update({ scripture: { bookId: 1, chapter: 1, verse: 1, verseEnd: 3 } }, actor);
+
+      const scripture = templateItems().find((i) => i.type === "Scripture")!;
+      expect(scripture.pages).toBeNull();
+      expect(sendToOverlay).toHaveBeenCalledWith("sto:lower-third:measure", expect.objectContaining({ itemId: scripture.id }));
+    });
+
+    it("replaces every occurrence of a token", () => {
+      database.prepare("DELETE FROM metadata_templates WHERE category = 'lower_third'").run();
+      seedLowerThirdTemplate({ type: "Title", formatString: '{"title":"{Speaker} / {Speaker}"}' });
+
+      manifestService.update({ speaker: "BA" }, actor);
+
+      expect(templateItems()[0]!.content).toEqual({ title: "BA / BA" });
+    });
+  });
+
   it("includes autoDismissMs from template", () => {
     seedLowerThirdTemplate({ type: "Title", formatString: '{"title":"Hi"}', autoDismissMs: 5000 });
     service.destroy();

@@ -651,7 +651,7 @@ This is a static file directory, NOT an npm package. It does not participate in 
 4. **No-auto-dismiss items are never auto-dismissed**: An item with `autoDismissMs: null` never has a timer started, regardless of the previous item's timer state.
 5. **Backend phase is authoritative**: 5-second fallback advances state if overlay is unresponsive.
 6. **Canonical JSON prevents false duplicates**: Stored in sorted-key form; compared directly.
-7. **Library items are stable**: Template items keyed by template ID. Volunteer items maintain creation-time order regardless of edits.
+7. **Library items are stable, and template items are fresh**: Template items are keyed by template ID and keep their list position. They are re-derived from the manifest on every manifest/template change (`_refreshTemplateItem`): unchanged content keeps the item as is; changed content replaces it in place with a new `id` so the on-air copy (which shares the old `id`) is never altered. Volunteer items maintain creation-time order regardless of edits.
 8. **Single overlay client**: New connections forcibly disconnect the previous. No doubled graphics.
 9. **Overlay connection status is visible**: The widget's connection indicator reflects real-time overlay connectivity and resolution correctness.
 10. **A bad `startPage` never disturbs the screen**: `activate` with an invalid or unmeasured `startPage` is rejected before any state, timer, or overlay change. The library copy's `currentPage` is never modified by activation.
