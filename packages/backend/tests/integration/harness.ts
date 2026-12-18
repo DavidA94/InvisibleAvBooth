@@ -101,13 +101,16 @@ export function resetServer(server: TestServer): void {
   // Tests create their own users via loginAs/loginAsAdmin with known passwords.
   // Don't clear eventBus listeners — gateway modules register once at startup.
   server.fakePlatformClient.reset();
-  server.ctx.manifestService.clear({ sub: "reset", username: "reset", role: "ADMIN", iat: 0, exp: 0 });
+  // One empty selected session, with the live manifest and library emptied to match. The old manifestService.clear()
+  // kept template selections and never cleared volunteer lower thirds, so state leaked between tests.
+  server.ctx.sessionManagerService.reset();
 }
 
 export function destroyServer(server: TestServer): void {
   server.ctx.obsService.destroy();
   server.ctx.platformService.destroy();
   server.ctx.lowerThirdService.destroy();
+  server.ctx.sessionManagerService.destroy();
   server.ctx.cameraService.destroy();
   server.ctx.mixerService.destroy();
   server.ctx.obsNdiPreviewSource.destroy();

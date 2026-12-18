@@ -5,10 +5,12 @@ import type { RelayEventMap, PlatformEventMap } from "../gateway/modules/platfor
 import type { LowerThirdEventMap } from "../gateway/modules/lowerThird/types.js";
 import type { CameraEventMap } from "../gateway/modules/camera/types.js";
 import type { MixerEventMap } from "../gateway/modules/mixer/types.js";
+import type { SessionManagerEventMap } from "../gateway/modules/sessionManager/types.js";
 
 // EventMap is composed from each module's slice.
 // To add events for a new module: create a types.ts in its folder and intersect here.
-export interface EventMap extends ObsEventMap, SessionManifestEventMap, RelayEventMap, PlatformEventMap, LowerThirdEventMap, CameraEventMap, MixerEventMap {}
+export interface EventMap
+  extends ObsEventMap, SessionManifestEventMap, RelayEventMap, PlatformEventMap, LowerThirdEventMap, CameraEventMap, MixerEventMap, SessionManagerEventMap {}
 
 // ---- EventBus ----
 

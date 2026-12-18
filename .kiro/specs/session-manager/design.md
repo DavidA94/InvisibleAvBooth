@@ -169,7 +169,8 @@ export interface SessionManagerState {
 
 export type SessionManagerCommand = { type: "select"; sessionId: string } | { type: "create" } | { type: "delete"; sessionId: string } | { type: "delete-all" };
 
-export type SessionManagerErrorCode = "LIVESTREAM_ACTIVE" | "RECORDING_ACTIVE" | "SESSION_LIMIT_REACHED" | "SESSION_NOT_FOUND" | "INVALID_COMMAND";
+export type SessionManagerErrorCode =
+  "LIVESTREAM_ACTIVE" | "RECORDING_ACTIVE" | "SESSION_LIMIT_REACHED" | "SESSION_NOT_FOUND" | "INVALID_COMMAND" | "INTERNAL_ERROR";
 
 export type SessionManagerOutcome =
   | { kind: "selected"; displayName: string }

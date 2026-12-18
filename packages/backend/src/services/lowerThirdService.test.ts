@@ -1180,3 +1180,278 @@ describe("getOverlayConnected", () => {
     expect(service.getOverlayConnected()).toBe(false);
   });
 });
+
+// ── Session Manager support (session-manager spec Task 9) ────────────────────
+
+describe("Session Manager support", () => {
+  const scriptureRange = { bookId: 1, chapter: 1, verse: 1, verseEnd: 3 };
+  const onePage = { totalPages: 1, currentPage: 1, pages: [{ pageNumber: 1, startVerse: 1, endVerse: 3 }], useWideWidth: false };
+
+  function insertLowerThirdTemplate(id: string, type: string, formatString: string): void {
+    database
+      .prepare("INSERT INTO metadata_templates (id, name, category, formatString, roleMinimum, lowerThirdType, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, id, "lower_third", formatString, "AvVolunteer", type, new Date().toISOString());
+  }
+
+  function volunteerItems(): ReturnType<LowerThirdService["getLibrary"]> {
+    return service.getLibrary().filter((item) => item.source === "volunteer");
+  }
+
+  function emitCount(run: () => void): number {
+    const handler = vi.fn();
+    eventBus.subscribe(BUS_LOWER_THIRD_STATE_CHANGED, handler);
+    try {
+      run();
+    } finally {
+      eventBus.unsubscribe(BUS_LOWER_THIRD_STATE_CHANGED, handler);
+    }
+    return handler.mock.calls.length;
+  }
+
+  function freshServiceWithFakeTimers(): void {
+    vi.useFakeTimers();
+    service.destroy();
+    service = new LowerThirdService(dao, database, manifestService);
+    service.setSendToOverlay(sendToOverlay);
+    service.setOverlayConnected(true);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("replaceVolunteerItems", () => {
+    it("replaces volunteer items, keeps template items first, and keeps the saved order", () => {
+      insertLowerThirdTemplate("lt-static", "Title", '{"title":"Welcome"}');
+      manifestService.update({}, actor); // recompute so the static template item exists
+      service.addToLibrary({ type: "Title", content: { title: "Old" } });
+      const saved = [
+        { ...service.getLibrary()[1]!, id: "v-b", content: { title: "B" } },
+        { ...service.getLibrary()[1]!, id: "v-a", content: { title: "A" } },
+      ];
+
+      service.replaceVolunteerItems(saved);
+
+      expect(service.getLibrary().map((item) => item.source)).toEqual(["template", "volunteer", "volunteer"]);
+      expect(volunteerItems().map((item) => item.id)).toEqual(["v-b", "v-a"]);
+    });
+
+    it("stores copies, so on-air bookkeeping never edits the caller's (saved session's) objects", () => {
+      service.addToLibrary({ type: "Title", content: { title: "Seed" } });
+      const saved = [{ ...service.getLibrary()[0]!, id: "v-1", used: false }];
+      service.replaceVolunteerItems(saved);
+      service.activate("v-1", true);
+      expect(volunteerItems()[0]!.used).toBe(true);
+      expect(saved[0]!.used).toBe(false);
+    });
+
+    it("keeps each item's used flag and measured pages", () => {
+      service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      const saved = [{ ...service.getLibrary()[0]!, id: "s-1", used: true, pages: onePage }];
+      sendToOverlay.mockClear();
+      service.replaceVolunteerItems(saved);
+      expect(volunteerItems()[0]).toEqual(expect.objectContaining({ used: true, pages: onePage }));
+      expect(sendToOverlay).not.toHaveBeenCalledWith("sto:lower-third:measure", expect.anything());
+    });
+
+    it("requests measurement for unmeasured Scripture items when the overlay is connected", () => {
+      service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      const saved = [{ ...service.getLibrary()[0]!, id: "s-1", pages: null }];
+      sendToOverlay.mockClear();
+      service.replaceVolunteerItems(saved);
+      expect(sendToOverlay).toHaveBeenCalledWith("sto:lower-third:measure", expect.objectContaining({ itemId: "s-1" }));
+    });
+
+    it("leaves unmeasured Scripture items pending while the overlay is disconnected", () => {
+      service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      const saved = [{ ...service.getLibrary()[0]!, id: "s-1", pages: null }];
+      service.setOverlayConnected(false);
+      sendToOverlay.mockClear();
+      service.replaceVolunteerItems(saved);
+      expect(sendToOverlay).not.toHaveBeenCalledWith("sto:lower-third:measure", expect.anything());
+      expect(service.getPendingMeasurements().map((item) => item.id)).toEqual(["s-1"]);
+    });
+
+    it("does not touch the active item and emits state exactly once", () => {
+      service.addToLibrary({ type: "Title", content: { title: "On air" } });
+      const onAir = service.getLibrary()[0]!;
+      service.activate(onAir.id, true);
+      expect(emitCount(() => service.replaceVolunteerItems([]))).toBe(1);
+      expect(service.getActive()?.id).toBe(onAir.id);
+    });
+
+    it("clears measurement timers of removed items so they never fire a fallback", () => {
+      freshServiceWithFakeTimers();
+      const warn = vi.spyOn(logger, "warn");
+      service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      service.replaceVolunteerItems([]);
+      vi.advanceTimersByTime(10_000);
+      expect(warn).not.toHaveBeenCalledWith("Scripture measurement timed out, assuming single page", expect.anything());
+    });
+  });
+
+  describe("requestMeasurement timeout fix", () => {
+    it("falls back for the item that timed out even when the first library item already has pages", () => {
+      freshServiceWithFakeTimers();
+      const first = service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      if (!first.success) throw new Error("add failed");
+      service.reportPages(first.value.id, onePage);
+      const second = service.addToLibrary({ type: "Scripture", content: { reference: { bookId: 1, chapter: 1, verse: 2 } } });
+      if (!second.success) throw new Error("add failed");
+
+      vi.advanceTimersByTime(10_000);
+
+      expect(service.getLibrary().find((item) => item.id === second.value.id)!.pages?.totalPages).toBe(1);
+    });
+
+    it("logs nothing and changes nothing when the timed-out item is no longer in the library", () => {
+      freshServiceWithFakeTimers();
+      const warn = vi.spyOn(logger, "warn");
+      const added = service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      if (!added.success) throw new Error("add failed");
+      // Simulate a swap that removed the item without clearing its timer (defense in depth for the lookup).
+      (service as unknown as { library: unknown[] }).library = [];
+      vi.advanceTimersByTime(10_000);
+      expect(warn).not.toHaveBeenCalledWith("Scripture measurement timed out, assuming single page", expect.anything());
+      expect(service.getLibrary()).toEqual([]);
+    });
+
+    it("load A (unmeasured) → B → A before a result returns still ends with pages", () => {
+      freshServiceWithFakeTimers();
+      service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      const sessionA = structuredClone(volunteerItems());
+      service.replaceVolunteerItems([]); // load B
+      service.replaceVolunteerItems(sessionA); // back to A
+      vi.advanceTimersByTime(10_000);
+      expect(volunteerItems()[0]!.pages).not.toBeNull();
+    });
+
+    it("ignores a late measurement result for an item swapped out by a load", () => {
+      const added = service.addToLibrary({ type: "Scripture", content: { reference: scriptureRange } });
+      if (!added.success) throw new Error("add failed");
+      service.replaceVolunteerItems([]);
+      service.reportPages(added.value.id, onePage);
+      expect(service.getLibrary()).toEqual([]);
+    });
+  });
+
+  describe("runBatched", () => {
+    it("emits once for several changes", () => {
+      const count = emitCount(() =>
+        service.runBatched(() => {
+          service.addToLibrary({ type: "Title", content: { title: "A" } });
+          service.addToLibrary({ type: "Title", content: { title: "B" } });
+          service.forceClear();
+        }),
+      );
+      expect(count).toBe(1);
+    });
+
+    it("does not emit when nothing asked to", () => {
+      expect(emitCount(() => service.runBatched(() => undefined))).toBe(0);
+    });
+
+    it("joins re-entrant batches into the outer one", () => {
+      const count = emitCount(() =>
+        service.runBatched(() => {
+          service.runBatched(() => service.addToLibrary({ type: "Title", content: { title: "A" } }));
+          service.addToLibrary({ type: "Title", content: { title: "B" } });
+        }),
+      );
+      expect(count).toBe(1);
+    });
+
+    it("still emits when the callback throws, and rethrows", () => {
+      let thrown: unknown;
+      const count = emitCount(() => {
+        try {
+          service.runBatched(() => {
+            service.addToLibrary({ type: "Title", content: { title: "A" } });
+            throw new Error("boom");
+          });
+        } catch (error) {
+          thrown = error;
+        }
+      });
+      expect((thrown as Error).message).toBe("boom");
+      expect(count).toBe(1);
+    });
+
+    it("resumes normal emits after the batch", () => {
+      service.runBatched(() => undefined);
+      expect(emitCount(() => service.addToLibrary({ type: "Title", content: { title: "A" } }))).toBe(1);
+    });
+  });
+
+  describe("template predicate shared by the library and countResolvableTemplates", () => {
+    it.each`
+      scenario                                      | type               | formatString                                    | manifest
+      ${"static title"}                             | ${"Title"}         | ${'{"title":"Welcome"}'}                        | ${{}}
+      ${"speaker present"}                          | ${"Title"}         | ${'{"title":"{Speaker}"}'}                      | ${{ speaker: "Ann" }}
+      ${"speaker missing"}                          | ${"Title"}         | ${'{"title":"{Speaker}"}'}                      | ${{}}
+      ${"speaker only spaces"}                      | ${"Title"}         | ${'{"title":"{Speaker}"}'}                      | ${{ speaker: "   " }}
+      ${"title only spaces"}                        | ${"TitleSubtitle"} | ${'{"title":"{Speaker}","subtitle":"{Title}"}'} | ${{ speaker: "Ann", title: " " }}
+      ${"title and speaker present"}                | ${"TitleSubtitle"} | ${'{"title":"{Speaker}","subtitle":"{Title}"}'} | ${{ speaker: "Ann", title: "Grace" }}
+      ${"scripture token, scripture set"}           | ${"Scripture"}     | ${'{"title":"{Scripture}"}'}                    | ${{ scripture: { bookId: 1, chapter: 1, verse: 1 } }}
+      ${"scripture type, no token, no scripture"}   | ${"Scripture"}     | ${'{"title":"Reading"}'}                        | ${{}}
+      ${"scripture type, no token, scripture set"}  | ${"Scripture"}     | ${'{"title":"Reading"}'}                        | ${{ scripture: { bookId: 1, chapter: 1, verse: 1 } }}
+      ${"unresolved scripture token on title type"} | ${"Title"}         | ${'{"title":"{Scripture}"}'}                    | ${{ speaker: "Ann" }}
+      ${"date token only"}                          | ${"Title"}         | ${'{"title":"{Date}"}'}                         | ${{}}
+    `("count equals the library for: $scenario", ({ type, formatString, manifest }) => {
+      insertLowerThirdTemplate("lt-under-test", type, formatString);
+      manifestService.replace(manifest);
+      const libraryCount = service.getLibrary().filter((item) => item.source === "template").length;
+      expect(service.countResolvableTemplates(manifest, dao.getLowerThirdTemplates())).toBe(libraryCount);
+    });
+
+    it("a whitespace-only speaker produces no template item in the live library (deliberate, Req 2.5)", () => {
+      insertLowerThirdTemplate("lt-speaker", "Title", '{"title":"{Speaker}"}');
+      manifestService.update({ speaker: "   " }, actor);
+      expect(service.getLibrary().filter((item) => item.source === "template")).toHaveLength(0);
+      manifestService.update({ speaker: "Ann" }, actor);
+      expect(service.getLibrary().filter((item) => item.source === "template")).toHaveLength(1);
+    });
+
+    it("counts several templates for one manifest", () => {
+      insertLowerThirdTemplate("lt-1", "Title", '{"title":"{Speaker}"}');
+      insertLowerThirdTemplate("lt-2", "Title", '{"title":"Welcome"}');
+      insertLowerThirdTemplate("lt-3", "Title", '{"title":"{Title}"}');
+      expect(service.countResolvableTemplates({ speaker: "Ann" }, dao.getLowerThirdTemplates())).toBe(2);
+    });
+
+    it("clears the measurement timer of a template item that stops resolving", () => {
+      freshServiceWithFakeTimers();
+      const warn = vi.spyOn(logger, "warn");
+      insertLowerThirdTemplate("lt-scripture", "Scripture", '{"title":"{Scripture}"}');
+      manifestService.update({ scripture: scriptureRange }, actor);
+      expect(service.getLibrary().filter((item) => item.source === "template")).toHaveLength(1);
+      manifestService.replace({});
+      vi.advanceTimersByTime(10_000);
+      expect(warn).not.toHaveBeenCalledWith("Scripture measurement timed out, assuming single page", expect.anything());
+    });
+
+    it("a template item unchanged by a manifest replace keeps its id, used flag and pages", () => {
+      insertLowerThirdTemplate("lt-static", "Title", '{"title":"Welcome"}');
+      manifestService.replace({ speaker: "A" });
+      const before = service.getLibrary().find((item) => item.source === "template")!;
+      service.activate(before.id, true);
+      service.forceClear();
+      manifestService.replace({ speaker: "B" });
+      const after = service.getLibrary().find((item) => item.source === "template")!;
+      expect(after).toEqual(expect.objectContaining({ id: before.id, used: true }));
+    });
+
+    it("a template item whose content changes on replace is rebuilt unused with a new id", () => {
+      insertLowerThirdTemplate("lt-speaker", "Title", '{"title":"{Speaker}"}');
+      manifestService.replace({ speaker: "A" });
+      const before = service.getLibrary().find((item) => item.source === "template")!;
+      service.activate(before.id, true);
+      service.forceClear();
+      manifestService.replace({ speaker: "B" });
+      const after = service.getLibrary().find((item) => item.source === "template")!;
+      expect(after.id).not.toBe(before.id);
+      expect(after.used).toBe(false);
+      expect(after.content).toEqual({ title: "B" });
+    });
+  });
+});

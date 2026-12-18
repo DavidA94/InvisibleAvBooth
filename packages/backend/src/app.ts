@@ -19,6 +19,8 @@ import { StreamingPlatformModule } from "./gateway/modules/platform/streamingPla
 import { LowerThirdModule } from "./gateway/modules/lowerThird/lowerThirdModule.js";
 import { registerOverlayNamespace } from "./gateway/overlayNamespace.js";
 import { LowerThirdService } from "./services/lowerThirdService.js";
+import { SessionManagerService } from "./services/sessionManagerService.js";
+import { SessionManagerModule } from "./gateway/modules/sessionManager/sessionManagerModule.js";
 import { RelayService } from "./services/relayService.js";
 import type { NmsFactory, SpawnFn } from "./services/relayService.js";
 import { StreamingPlatformService } from "./services/streamingPlatformService.js";
@@ -78,6 +80,7 @@ export interface AppContext {
   platformService: StreamingPlatformService;
   manifestService: SessionManifestService;
   lowerThirdService: LowerThirdService;
+  sessionManagerService: SessionManagerService;
   cameraService: CameraService;
   videoPreviewManager: VideoPreviewManager;
   previewUpgradeRouter: PreviewUpgradeRouter;
@@ -153,6 +156,9 @@ export function buildApp(deps: AppDependencies): AppContext {
 
   const templateDao = new MetadataTemplateDao(database);
   const lowerThirdService = new LowerThirdService(templateDao, database, manifestService);
+  // Constructed after the manifest and lower-third services so it subscribes to their events after they do: when a
+  // manifest update triggers the template recompute, the library is already current when the session snapshot runs.
+  const sessionManagerService = new SessionManagerService(manifestService, lowerThirdService, getLiveActivity, templateDao);
 
   const onPlatformChanged = (): void => platformServiceRef?.reloadPlatforms();
   app.use("/api", mustBeAuthenticated, mustHaveChangedPassword, createPlatformRouter(database, authService, onPlatformChanged));
@@ -248,6 +254,7 @@ export function buildApp(deps: AppDependencies): AppContext {
     new SessionManifestModule(manifestService),
     new StreamingPlatformModule(platformService, relayService),
     new LowerThirdModule(lowerThirdService),
+    new SessionManagerModule(sessionManagerService),
     new CameraSocketModule(cameraService),
     new MixerSocketModule(mixerService),
   ]);
@@ -269,6 +276,7 @@ export function buildApp(deps: AppDependencies): AppContext {
     platformService,
     manifestService,
     lowerThirdService,
+    sessionManagerService,
     cameraService,
     videoPreviewManager,
     previewUpgradeRouter,

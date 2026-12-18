@@ -43,6 +43,9 @@ export class LowerThirdService {
   private overlayResolution: { width: number; height: number } | null = null;
   private overlayStale = false;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
+  // runBatched() bookkeeping: while depth > 0, emitState() only records that an emit is owed.
+  private batchDepth = 0;
+  private batchEmitPending = false;
 
   // Callbacks set by the socket gateway to send commands to the overlay
   private sendToOverlay: ((event: string, data?: unknown) => void) | null = null;
@@ -160,6 +163,61 @@ export class LowerThirdService {
     this.library[index] = item;
     this.emitState();
     return { success: true, value: item };
+  }
+
+  /**
+   * Swap every volunteer item for a saved session's items (Session Manager load, session-manager Req 3.2, 4.6).
+   *
+   * Template items are left alone: they are derived from the manifest, and the manifest replace that precedes this
+   * call has already recomputed them. So after a load the library lists template items first, then the session's
+   * volunteer items in their saved order (Req 3.2 accepts this).
+   *
+   * Copies, never the caller's objects: `markUsed` and `reportPages` mutate library items in place, and the caller's
+   * array is the stored session. Aliasing would let on-air bookkeeping silently edit a saved session.
+   *
+   * Does not touch `active` and refuses nothing: the caller force-clears first and owns the Live rule.
+   */
+  replaceVolunteerItems(items: LowerThirdItem[]): void {
+    for (const item of this.library) {
+      if (item.source === "volunteer") this.clearMeasurementTimeout(item.id);
+    }
+    const copies = structuredClone(items);
+    this.library = [...this.library.filter((item) => item.source !== "volunteer"), ...copies];
+    if (this.overlayConnected) {
+      for (const item of copies) {
+        if (item.type === "Scripture" && item.pages === null) this.requestMeasurement(item);
+      }
+    }
+    this.emitState();
+  }
+
+  /**
+   * How many lower thirds the templates would produce for `manifest`, without building them. Used by the Session
+   * Manager to count sessions that are not loaded (Req 2.5). It shares `_templateProducesItem` with the library
+   * build, so a row's count and the library cannot disagree. The template list is a parameter so the caller can read
+   * it once for many sessions instead of querying per session.
+   */
+  countResolvableTemplates(manifest: SessionManifestFields, templates: MetadataTemplateRow[]): number {
+    return templates.filter((template) => this._templateProducesItem(template, manifest)).length;
+  }
+
+  /**
+   * Run `callback` with state emits deferred, then emit once if anything asked to. A Session Manager load does a
+   * force-clear, a manifest replace (which recomputes template items) and a volunteer swap; without batching every
+   * client would receive three library updates, two of them a half-loaded mix. Re-entrant calls join the outer
+   * batch. The emit still happens if the callback throws, so listeners never keep a stale view.
+   */
+  runBatched(callback: () => void): void {
+    this.batchDepth++;
+    try {
+      callback();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0 && this.batchEmitPending) {
+        this.batchEmitPending = false;
+        this.emitState();
+      }
+    }
   }
 
   // ── Activation & Dismiss ──────────────────────────────────────────────────
@@ -313,10 +371,17 @@ export class LowerThirdService {
 
     this.sendToOverlay?.("sto:lower-third:measure", { itemId: item.id, verses: content.verses, reference: content.formattedReference });
 
-    // Start measurement timeout
+    // Start measurement timeout. A second request for the same item replaces the first timer instead of leaking it.
+    this.clearMeasurementTimeout(item.id);
     const timer = setTimeout(() => {
       this.measurementTimers.delete(item.id);
-      if (!this.library.find((item) => item.id === item.id)?.pages) {
+      // Look up THIS item. The lookup used to shadow `item` (`(item) => item.id === item.id`), which always matched
+      // the first library item: if that one had pages, the item that actually timed out never got the fallback and
+      // stayed "Pending" forever. Session loads make that reachable (many measurements at once).
+      const current = this.library.find((candidate) => candidate.id === item.id);
+      // Gone (swapped out by a session load, or a template item that stopped resolving): nothing to fall back for.
+      if (!current) return;
+      if (!current.pages) {
         logger.warn("Scripture measurement timed out, assuming single page", { context: { itemId: item.id } });
         const fallbackPages: PageBreakdown = {
           totalPages: 1,
@@ -374,6 +439,10 @@ export class LowerThirdService {
   // ── Private ───────────────────────────────────────────────────────────────
 
   private emitState(): void {
+    if (this.batchDepth > 0) {
+      this.batchEmitPending = true;
+      return;
+    }
     eventBus.emit(BUS_LOWER_THIRD_STATE_CHANGED, this.getFullState());
   }
 
@@ -381,18 +450,20 @@ export class LowerThirdService {
     const manifest = this.manifestService.get();
     const templates = this.dao.getLowerThirdTemplates();
 
-    // Remove template items that are no longer resolvable (unless active)
+    // Remove template items that are no longer resolvable (unless active). A dropped item's measurement timer is
+    // cleared too, so it cannot fire later for an item that is gone.
     this.library = this.library.filter((item) => {
       if (item.source !== "template") return true;
       if (this.active?.id === item.id) return true;
       const template = templates.find((template) => template.id === item.templateId);
-      if (!template) return false;
-      return this.isTemplateResolvable(template, manifest);
+      const keep = !!template && this._templateProducesItem(template, manifest);
+      if (!keep) this.clearMeasurementTimeout(item.id);
+      return keep;
     });
 
     // Add newly resolvable templates, and refresh the ones already in the library.
     for (const template of templates) {
-      if (!this.isTemplateResolvable(template, manifest)) continue;
+      if (!this._templateProducesItem(template, manifest)) continue;
 
       const item = this.buildTemplateItem(template, manifest);
       if (!item) continue;
@@ -444,7 +515,18 @@ export class LowerThirdService {
     }
   }
 
-  private isTemplateResolvable(template: MetadataTemplateRow, manifest: SessionManifestFields): boolean {
+  /**
+   * Whether `template` produces a library item for `manifest`. The ONE test shared by the library build
+   * (`recomputeTemplateItems`) and the Session Manager count (`countResolvableTemplates`), so they cannot disagree.
+   *
+   * - Every token the template uses must have a value. Speaker and title are trimmed, matching
+   *   `SessionManifestService.computeManifestReady`: a value that is only spaces is empty. (Without the trim, such a
+   *   value produced a lower third showing blank text; session-manager Req 2.5.)
+   * - A Scripture-type template needs a scripture even if its text has no {Scripture} token, because
+   *   `buildTemplateItem` cannot build its content without one.
+   */
+  _templateProducesItem(template: MetadataTemplateRow, manifest: SessionManifestFields): boolean {
+    if (template.lowerThirdType === "Scripture" && !manifest.scripture) return false;
     const json = JSON.parse(template.formatString) as Record<string, string>;
     for (const value of Object.values(json)) {
       TOKEN_PATTERN.lastIndex = 0;
@@ -452,8 +534,8 @@ export class LowerThirdService {
       while ((match = TOKEN_PATTERN.exec(value)) !== null) {
         const token = match[1];
         if (token === "Date") continue;
-        if (token === "Speaker" && !manifest.speaker) return false;
-        if (token === "Title" && !manifest.title) return false;
+        if (token === "Speaker" && !manifest.speaker?.trim()) return false;
+        if (token === "Title" && !manifest.title?.trim()) return false;
         if (token === "Scripture" && !manifest.scripture) return false;
       }
     }

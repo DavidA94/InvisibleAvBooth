@@ -35,6 +35,11 @@ export const BUS_PLATFORM_READINESS_CHANGED = "bus:platform:readiness:changed" a
 
 export const BUS_LOWER_THIRD_STATE_CHANGED = "bus:lower-third:state:changed" as const;
 
+// ── Session Manager events ───────────────────────────────────────────────────
+
+/** Emitted when the session list, the selection, or a session summary changes (de-duplicated by the service). */
+export const BUS_SESSION_MANAGER_STATE_CHANGED = "bus:session-manager:state:changed" as const;
+
 // ── Camera events ────────────────────────────────────────────────────────────
 
 export const BUS_CAMERA_STATE_CHANGED = "bus:camera:state:changed" as const;

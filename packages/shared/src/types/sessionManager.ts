@@ -27,7 +27,12 @@ export type SessionManagerCommand = { type: "select"; sessionId: string } | { ty
 
 export type SessionManagerCommandType = SessionManagerCommand["type"];
 
-export type SessionManagerErrorCode = "LIVESTREAM_ACTIVE" | "RECORDING_ACTIVE" | "SESSION_LIMIT_REACHED" | "SESSION_NOT_FOUND" | "INVALID_COMMAND";
+/**
+ * `INTERNAL_ERROR`: the command threw (for example a load step failed and was rolled back, Req 3.10). The frontend
+ * treats it like any unexpected failure (Req 13.5).
+ */
+export type SessionManagerErrorCode =
+  "LIVESTREAM_ACTIVE" | "RECORDING_ACTIVE" | "SESSION_LIMIT_REACHED" | "SESSION_NOT_FOUND" | "INVALID_COMMAND" | "INTERNAL_ERROR";
 
 /**
  * What a successful command did. `displayName` is resolved by the backend at the moment of the change, so a toast
