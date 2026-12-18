@@ -115,3 +115,19 @@ These are cosmetic naming changes that don't affect functionality or tests:
 - CameraService coverage: 60% → ~72%
 - ObsNdiPreviewSource coverage: 60% → ~90%
 - Frontend test fixes: ObsPreviewWidget, PtzJoystick, PresetConfigModal, CameraWidget, usePtzMove
+
+---
+
+## Follow-Ups From the Session Manager (session-manager spec)
+
+### Cross-device notification system (potential future feature)
+
+Toasts are shown only on the tablet that acted. When one tablet loads a session, other tablets see the metadata, lower thirds and session list change without any message, including a volunteer who has the metadata modal open (its draft is refilled). A system-wide way to tell other clients what one client did would cover this and every other shared-state change. Rejected short-term workaround and reasons: session-manager design D10 and `docs/architecture-decisions/002-session-manager.md`.
+
+### NotificationLayer toast handling
+
+`NotificationLayer.ToastManager` shows one toast at a time and a new toast closes the visible one immediately. Two toasts added close together can present the first one twice (its effect reruns before `onWillPresent` removes it). Several call sites build toast ids from `Date.now()`; two toasts in the same millisecond share an id, and `removeNotification(id)` then removes both, so one is lost. The Session Manager uses a counter for its ids; other call sites (for example sound board presets) still use `Date.now()`.
+
+### `{Date}` token uses the UTC day
+
+`interpolateTemplate` (`packages/shared/src/interpolation.ts`) and `LowerThirdService.buildTemplateItem` compute `{Date}` with `new Date().toISOString().slice(0, 10)`, which is the UTC date. An evening service in a US time zone can show tomorrow's date. Both should use the host's local date.

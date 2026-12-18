@@ -211,9 +211,9 @@ interface SessionManifestService {
 }
 ```
 
-The manifest persists in memory as long as the backend is running. While streaming OR recording is active, `clear()` returns an error — the manifest cannot be cleared during a live session. After both have stopped, the manifest remains available until the backend restarts or the operator explicitly clears it via the "Clear All" button in `SessionManifestModal`. On frontend reconnect, the current manifest is fetched from the backend — the frontend does NOT clear the manifest on page refresh.
+The manifest persists in memory as long as the backend is running. While streaming OR recording is active, `clear()` returns an error — the manifest cannot be cleared during a live session. After both have stopped, the manifest remains available until the backend restarts, the operator explicitly clears it via the "Clear All" button in `SessionManifestModal`, or a Session Manager load, New or delete of the loaded session replaces it (`session-manager` spec). On frontend reconnect, the current manifest is fetched from the backend — the frontend does NOT clear the manifest on page refresh.
 
-`SessionManifestService` does not directly depend on `ObsService`. Instead, it subscribes to `obs:state:changed` on the EventBus and maintains a local cache of the current `{ streaming, recording }` state. The `clear()` method checks this cached state before allowing a clear. This is the only reason `SessionManifestService` listens to OBS events — it needs to know whether a live session is active so it can reject a clear. There is no other coupling between the two services; `ObsService` has no knowledge of `SessionManifestService`.
+_(Superseded by session-manager Req 14 / design D11: `SessionManifestService` no longer caches OBS state; it is given the shared `getLiveActivity()` from `app.ts` and reads it when Clear All arrives.)_ `SessionManifestService` does not directly depend on `ObsService`. Instead, it subscribes to `obs:state:changed` on the EventBus and maintains a local cache of the current `{ streaming, recording }` state. The `clear()` method checks this cached state before allowing a clear. This is the only reason `SessionManifestService` listens to OBS events — it needs to know whether a live session is active so it can reject a clear. There is no other coupling between the two services; `ObsService` has no knowledge of `SessionManifestService`.
 
 **`ObsService` EventBus emissions**: `ObsService` emits `obs:state:changed` on the EventBus whenever OBS state changes — on every obs-websocket state event, on reconnect, and after each command completes. This is the internal broadcast that `SessionManifestService` and any future backend subscribers consume. It is distinct from the `stc:obs:state` Socket.io event that `SocketGateway` broadcasts to frontend clients; both are triggered by the same state change but serve different consumers.
 
@@ -1276,14 +1276,14 @@ These routes are not linked from the main dashboard UI. Navigate to them directl
 
 The `SessionManifest` persists in memory for the lifetime of the backend process.
 
-| State                         | Manifest behavior                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------- |
-| Streaming OR recording active | Manifest cannot be cleared (Clear All button disabled)                          |
-| Both stopped                  | Manifest remains available; operator can edit or clear                          |
-| Backend restart               | Manifest resets to empty                                                        |
-| Frontend page refresh         | Frontend fetches current manifest from backend on reconnect — does NOT clear it |
+| State                         | Manifest behavior                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Streaming OR recording active | Manifest cannot be cleared (Clear All button disabled)                                                                      |
+| Both stopped                  | Manifest remains available; operator can edit or clear; a Session Manager load/New/delete of the loaded session replaces it |
+| Backend restart               | Manifest resets to empty                                                                                                    |
+| Frontend page refresh         | Frontend fetches current manifest from backend on reconnect — does NOT clear it                                             |
 
-The "Clear All" button in `SessionManifestModal` is disabled while `obsState.streaming || obsState.recording` is true. This prevents accidentally wiping metadata during a live session.
+_(Superseded by session-manager Req 14: the button uses the shared live rule via `useLiveActivity()`, which also counts live platforms.)_ The "Clear All" button in `SessionManifestModal` is disabled while `obsState.streaming || obsState.recording` is true. This prevents accidentally wiping metadata during a live session.
 
 **Accepted risk — backend restart during a service**: If the backend process crashes and restarts mid-service, the SessionManifest is lost. The frontend will detect the Socket.io disconnect (showing the "Connection lost" Banner), reconnect, and receive the fresh (empty) state from the backend. The volunteer will see the correct end state — OBS connected, manifest empty, Start Stream button disabled with "Enter metadata". There is no explicit "session data was reset" notification beyond the disconnect/reconnect Banner that already fires. This is an accepted risk: the frontend always converges to the correct state after reconnection, and the disconnect Banner signals that something happened. A backend crash mid-service is an exceptional event; adding a dedicated notification would require the backend to distinguish a clean restart from a crash, which adds complexity not justified for this deployment context.
 

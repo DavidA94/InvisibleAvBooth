@@ -8,7 +8,7 @@ inclusion: always
 
 - **Language:** TypeScript throughout — backend and frontend, no plain JS in `packages/`
 - **Backend:** Node.js (`packages/backend`), Express v5 HTTP framework, Socket.io for real-time bidirectional communication
-- **Frontend:** React + Ionic React (`packages/frontend`) — Ionic provides the touch-first component library; themed via CSS custom properties in `src/theme/variables.css`. **Zustand** is used for all frontend state management (slice pattern — auth, OBS state, session manifest, notifications — see design doc). **react-router** v7 for client-side routing. **react-select** for styled dropdowns.
+- **Frontend:** React + Ionic React (`packages/frontend`) — Ionic provides the touch-first component library; themed via CSS custom properties in `src/theme/variables.css`. **Zustand** is used for all frontend state management (slice pattern — auth, OBS state, session manifest, notifications, platforms, lower thirds, cameras, mixer, session manager — see design docs). **react-router** v7 for client-side routing. **react-select** for styled dropdowns.
 - **Database:** SQLite via `better-sqlite3` — single-file embedded database (`data/app.db`), no external server required. WAL mode for concurrent read performance.
 - **Authentication:** JWT issued as HttpOnly cookies (`token`), bcrypt for password hashing, role-based access control (ADMIN > AvPowerUser > AvVolunteer). A non-HttpOnly `user_info` cookie (`{ id, username, role }`) is set alongside the JWT so the frontend can hydrate auth state without decoding the token.
 - **Device Integration:** obs-websocket-js for OBS Studio communication. `grandi` (NDI 6 SDK native bindings with prebuilt binaries) for camera video and OBS preview — dynamically imported at runtime; if unavailable, camera features degrade gracefully while the rest of the system operates normally. VISCA over IP is required for all camera PTZ control (grandi provides video receive only; PTZ support is not yet available in the library). `ws` (WebSocket library) for dedicated binary preview stream endpoints (separate from Socket.io). Device passwords encrypted at rest with AES-256-GCM via `DEVICE_SECRET_KEY` environment variable. DistroAV OBS plugin required for OBS NDI preview output (free, cross-platform — see `docs/setup.md`).
@@ -30,11 +30,12 @@ The system provides **modular control of livestream operations** for a church en
 - **Camera Control:** Manual PTZ control via VISCA over IP (required for all camera movement commands), live video preview via NDI (`grandi`), presets for framing, tap-to-center behavior, a 3×3 rule-of-thirds framing grid over the preview, a Reset PTZ recovery action (VISCA standby→power-on cycle that runs the boot self-check sweep to re-find zero after the head is bumped; refused by the backend while recording or streaming), AI tracking toggles for supported camera models, dead-man's switch safety.
 - **Video Preview:** Real-time fMP4 preview streams (OBS output and camera feeds) delivered over dedicated WebSocket endpoints via GStreamer transcoding at 720p 15fps with hardware encoder auto-detection (software fallback). GStreamer with the NDI plugin (`gst-plugin-ndi`) handles NDI receive, decode, scale, encode, and mux in a single process per source. Installation via `scripts/install-gstreamer-ndi.sh`.
 - **Audio Control:** Sound Board widget controlling a Behringer X Air mixer over OSC — faders, mute, per-channel metering (thin input meter + true post-fader outgoing meter), preamp gain (popover slider), and one-tap board presets (verified apply with acknowledgement, admin drag-to-reorder). Opt-in `usb-trim-follows-gain` mirrors in-app gain to the USB-return trim for DAW playback tuning. Capability-driven per device; degrades gracefully by capability. (A live gain-window / audio-capture view was built then removed as unused — see `sound-board-control` spec Appendix A.) See `sound-board-control` spec.
+- **Session Management:** Session Manager widget — prepare several in-memory sessions (metadata plus volunteer lower thirds), load one with a tap, New, delete one, Delete All; locked while live. See `session-manager` spec.
 
 ### Future Releases (out of scope for initial release)
 
-- **Text Overlays:** Lower-thirds, speaker names, Bible verses, lyrics, etc.
-- **Text Overlays:** Lower-thirds, speaker names, Bible verses, lyrics, etc.
+- **Text Overlays beyond lower thirds:** lyrics, etc. (Lower thirds shipped; see the `lower-thirds` spec.)
+- **Cross-device notification:** telling other tablets what one tablet did (see `FOLLOWUP.md`).
 
 ### Notes
 
@@ -57,6 +58,7 @@ The system provides **modular control of livestream operations** for a church en
 - The backend exposes an internal event bus. Services and HAL components that need to react to state changes (e.g., Session_Manifest updates, device state changes) **subscribe** to the relevant events themselves.
 - No service or module shall be hard-coded as a recipient of another module's output. Adding a new service must never require modifying an existing service or the event emitter.
 - This applies to all internal backend pub/sub: Session_Manifest changes, device state changes, error events, and capability updates are all emitted on the bus; interested services subscribe independently.
+- Example: `SessionManagerService` subscribes to `BUS_SESSION_MANIFEST_UPDATED`, `BUS_LOWER_THIRD_STATE_CHANGED` and `BUS_TEMPLATES_CHANGED` to auto-save the selected session and recount lower thirds. Neither `SessionManifestService` nor `LowerThirdService` knows it exists.
 
 ### Backend as Authority
 
@@ -69,6 +71,7 @@ The system provides **modular control of livestream operations** for a church en
   - State reconciliation (polling vs. commanded state)
   - Error handling and reporting
 - This constraint ensures consistency, prevents duplicated logic, and avoids conflicting commands to the same device.
+- **Session Manager (snapshot owner):** the live manifest (`SessionManifestService`) and lower-third library (`LowerThirdService`) stay authoritative for what is on air. `SessionManagerService` owns the list of saved sessions and the selection: it snapshots the live data into the selected session on every change and swaps it in on load (guarded, apply-then-commit). Sessions are in memory only. See `session-manager` design D1–D3 and `docs/architecture-decisions/002-session-manager.md`.
 
 ### Widget-Centric State Visibility
 
@@ -85,6 +88,7 @@ The system provides **modular control of livestream operations** for a church en
 - **Backend ↔ Mixer (Mixer HAL):** The `MixerControlInterface` HAL is the single backend abstraction for all mixer communication — callers express intent (set fader/mute/gain, read channel state, activate/capture presets, observe meters) and the driver (`BehringerXAirDriver`) decides internally whether that is OSC polling, `/xremote` subscription, or `/meters` blob decode. OSC is fire-and-forget over UDP; the mixer is authoritative via read-back reconciliation with bounded retry. `MixerService` owns instance lifecycle, state authority, per-mixer metering ref-counting, and connection-preserving hot-reload (feature toggles are pushed to the driver live via `setFeatures`). The driver only broadcasts the latest settled value per control (per-address write sequence), so frontends apply every inbound value. True post-fader meters come from `PostFaderMeterPool`, which opens one registered UDP client per unmuted channel (the X Air keeps one `/meters/0` channel selection per registered client); OSC bundles are not used because the X Air ignores them.
 - **Backend ↔ Audio Capture Layer (REMOVED):** The PipeWire-based per-channel audio capture layer — `AudioCaptureService`, `AudioPreviewManager`, the `/preview/mixer/*` WebSocket, the `channel-audio-capture` capability, and the channel→USB-slot mapping — has been **removed**. Its only consumer, the gain-window live-audio view, proved not worth the complexity (see `sound-board-control` spec Appendix A). It is fully recoverable from git history at reference commit `0ea204d` if a future feature (e.g. multitrack recording) needs it. Per-channel **metering** (level bars via OSC `/meters`) is a separate, retained feature and is unaffected. `/preview/*` is now video-only (`VideoPreviewManager`).
 - **Backend ↔ Devices:** Handles all network/API calls to devices and reconciling reported states.
+- **Frontend ↔ Session Manager:** `cts:session-manager:command` (`select` / `create` / `delete` / `delete-all`, always acknowledged with a result) and `stc:session-manager:state` (session summaries and the selected id, broadcast to all clients before the sender's acknowledgement). The loaded session's full data reaches clients through the existing manifest and lower-third events. No new hot-reload event.
 - **Backend ↔ Streaming Platforms:** `StreamingPlatformService` orchestrates the full broadcast lifecycle (create → stream → end) via platform-specific clients (`YouTubeClient`, `FacebookClient`). OBS streams to a local RTMP relay; per-platform FFmpeg forwarders read from the relay and push to platform ingest URLs. The relay runs for the lifetime of the backend process. Platform configurations are hot-reloaded after admin CRUD operations (`reloadPlatforms()`) — no server restart required for new connections to take effect.
 - **OBS Browser Source ↔ Overlay:** A static HTML file (`packages/overlay/lower-thirds.html`) is loaded via `file://` in OBS. It wraps an iFrame pointing at the frontend-served overlay page (`/overlay/lower-thirds`). The overlay page connects to the backend via an unauthenticated `/overlay` Socket.io namespace for display commands and phase reporting. Logging from the overlay uses `POST /api/overlay/logs` (unauthenticated, rate-limited).
 - **Widget Responsibilities:**
@@ -102,6 +106,12 @@ The system provides **modular control of livestream operations** for a church en
 1. **Toast Notifications:** Short-lived messages (~5s). Sized to their content (Ionic `--width: fit-content`, capped at 40rem in `shared.css`) so a short message is a small pill, not a 700px bar.
 2. **Warning/Error Banners:** Persistent messages that can display multiple errors (“Error 1 of X”), dismissable by the user.
 3. **Catastrophic Errors:** Modals, which can be auto-cleared when the backend emits a resolution event (e.g., OBS reconnects). The widget does not clear modals directly — it responds to backend-emitted resolution events.
+
+Toasts are shown only on the tablet that performed the action. There is no cross-device notification yet; other tablets see state change without a message (see `FOLLOWUP.md`, `session-manager` design D10).
+
+### Live Protection (one rule)
+
+Every feature that refuses an action while something is on air or being recorded uses **one** rule: `computeLiveActivity` in `packages/shared` (`session-manager` Req 14, design D11). Livestream = OBS streaming, or any streaming platform in a status other than `idle`/`error`; recording = OBS recording. OBS `commandedState` is not part of it. The backend builds one `getLiveActivity()` in `app.ts`, read at call time (never cached), and injects it into each guard (Reset PTZ, Clear All, Session Manager). The frontend uses the same function through `useLiveActivity()`, for appearance only. A new guarded feature must use this rule, not write its own.
 
 ### Error Sources
 
@@ -166,13 +176,14 @@ All event name constants are defined in `packages/shared/src/constants/socketEve
 
 Admin configuration changes must take effect immediately without a server restart. Each domain that holds startup-loaded state subscribes to a bus event emitted by the admin route handler that modified the data. On receiving the event, the service reloads the affected data from the database and re-broadcasts state to connected clients.
 
-| Event                        | Emitted by                                       | Subscribers           | Effect                                                                                                                        |
-| ---------------------------- | ------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `BUS_CAMERA_DEVICE_CHANGED`  | `adminDeviceRoutes` (POST/PUT/DELETE camera-ptz) | `CameraService`       | Adds, updates, or removes camera instance (VISCA connection, NDI preview, polling)                                            |
-| `BUS_CAMERA_PRESETS_CHANGED` | `adminPresetRoutes` (POST/PUT/DELETE/reorder)    | `CameraService`       | Updates `instance.state.presets` so `activatePreset` uses current data                                                        |
-| `BUS_OBS_CONFIG_CHANGED`     | `adminDeviceRoutes` (POST/PUT/DELETE obs)        | `ObsNdiPreviewSource` | Re-reads `ndiOutputName`, re-registers/unregisters preview source                                                             |
-| `BUS_TEMPLATES_CHANGED`      | `adminTemplateRoutes` (POST/PUT/DELETE)          | `LowerThirdService`   | Calls `recomputeTemplateItems()` to add/remove template-based lower-thirds                                                    |
-| `BUS_MIXER_DEVICE_CHANGED`   | `adminDeviceRoutes` (POST/PUT/DELETE soundboard) | `MixerService`        | Adds, updates, or removes the mixer instance (connection-preserving: only host/port/model reconnects) and re-broadcasts state |
+| Event                        | Emitted by                                       | Subscribers             | Effect                                                                                                                        |
+| ---------------------------- | ------------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `BUS_CAMERA_DEVICE_CHANGED`  | `adminDeviceRoutes` (POST/PUT/DELETE camera-ptz) | `CameraService`         | Adds, updates, or removes camera instance (VISCA connection, NDI preview, polling)                                            |
+| `BUS_CAMERA_PRESETS_CHANGED` | `adminPresetRoutes` (POST/PUT/DELETE/reorder)    | `CameraService`         | Updates `instance.state.presets` so `activatePreset` uses current data                                                        |
+| `BUS_OBS_CONFIG_CHANGED`     | `adminDeviceRoutes` (POST/PUT/DELETE obs)        | `ObsNdiPreviewSource`   | Re-reads `ndiOutputName`, re-registers/unregisters preview source                                                             |
+| `BUS_TEMPLATES_CHANGED`      | `adminTemplateRoutes` (POST/PUT/DELETE)          | `SessionManagerService` | Clears its template cache and recounts every session's lower-third total (including sessions that are not loaded)             |
+| `BUS_TEMPLATES_CHANGED`      | `adminTemplateRoutes` (POST/PUT/DELETE)          | `LowerThirdService`     | Calls `recomputeTemplateItems()` to add/remove template-based lower-thirds                                                    |
+| `BUS_MIXER_DEVICE_CHANGED`   | `adminDeviceRoutes` (POST/PUT/DELETE soundboard) | `MixerService`          | Adds, updates, or removes the mixer instance (connection-preserving: only host/port/model reconnects) and re-broadcasts state |
 
 **Pattern:** The emitting route includes an `action` field (`"created"`, `"updated"`, or `"deleted"`) and the relevant ID. Subscribers use this to decide whether to add, refresh, or remove internal state. After reloading, subscribers broadcast updated state to frontends via the normal `BUS_*_STATE_CHANGED` → `STC_*` pipeline.
 

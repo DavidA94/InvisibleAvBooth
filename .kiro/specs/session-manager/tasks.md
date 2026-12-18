@@ -117,10 +117,10 @@ Comments follow the AGENTS.md rule: explain WHY (constraints, tradeoffs, what br
 
 ## Phase 4: End-to-End, Docs & Release
 
-- [ ] 21. Playwright (`playwright/e2e/session-manager-flow.spec.ts`) with payload factory `fixtures/payloads/sessionManager.ts` and shared routes `support/routes/sessionManager.ts`: create, load (toast and selection), delete with and without confirmation, delete all with confirmation, delete all over several empty rows (collapses), nothing to clear, Live lock (buttons greyed, toast on tap, status text, non-selected delete still works, platform `starting` locks), keyboard-only delete via Tab, 2-column layout keeps both buttons visible, and a mouse drag on a row does not load it. Run an axe scan if `@axe-core/playwright` is already a dependency. If not, ask before adding it. Add a second-tablet case (two pages): the other page's list, selection, metadata and lower thirds update and it shows no toast (D10). Add a check that Reset PTZ, Clear All and the Session Manager buttons all lock and unlock together when a platform goes `starting` and then `idle` (Req 14).
+- [x] 21. Playwright (`playwright/e2e/session-manager-flow.spec.ts`) with payload factory `fixtures/payloads/sessionManager.ts` and shared routes `support/routes/sessionManager.ts`: create, load (toast and selection), delete with and without confirmation, delete all with confirmation, delete all over several empty rows (collapses), nothing to clear, Live lock (buttons greyed, toast on tap, status text, non-selected delete still works, platform `starting` locks), keyboard-only delete via Tab, 2-column layout keeps both buttons visible, and a mouse drag on a row does not load it. Run an axe scan if `@axe-core/playwright` is already a dependency. If not, ask before adding it. _(Done without an axe scan: `@axe-core/playwright` is not a dependency. Adding it is an open question for the owner.)_ Add a second-tablet case (two pages): the other page's list, selection, metadata and lower thirds update and it shows no toast (D10). Add a check that Reset PTZ, Clear All and the Session Manager buttons all lock and unlock together when a platform goes `starting` and then `idle` (Req 14).
   - _Requirements: all UI requirements_
 
-- [ ] 22. Documentation (source of truth must match code):
+- [x] 22. Documentation (source of truth must match code):
   - `architecture.md`:
     - §0 Frontend line: add the session-manager slice to the slice list (and the existing lower-third and mixer slices, which are missing).
     - §1 Scope: add Session Management. Fix the existing drift: the "Future Releases" text-overlay bullet is duplicated and lower thirds shipped.
@@ -148,5 +148,5 @@ Comments follow the AGENTS.md rule: explain WHY (constraints, tradeoffs, what br
   - `.kiro/steering/git-interactions.md`: say `npm run ci` also runs `test:e2e`.
   - _Requirements: 9.2, 13.7, 14.2, documentation philosophy_
 
-- [ ] 23. Run `npm run ci` from the repo root (redirect to a file; read the tail). All of lint, format, build, `test:coverage` and `test:e2e` must pass, and `prettier --check` must pass on the spec files. Mark all tasks complete in this file, commit to `main` with the required last line, and push.
+- [x] 23. Run `npm run ci` from the repo root (redirect to a file; read the tail). All of lint, format, build, `test:coverage` and `test:e2e` must pass, and `prettier --check` must pass on the spec files. Mark all tasks complete in this file, commit to `main` with the required last line, and push.
   - _Requirements: all_

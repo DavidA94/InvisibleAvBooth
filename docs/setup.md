@@ -535,6 +535,23 @@ in `handleExternalChange` (the gain regex branch) will reveal the raw value.
 
 ---
 
+## 15. Add the Session Manager (Optional)
+
+The Session Manager widget lets volunteers prepare several services ahead of time (speaker, title, scripture and
+lower thirds for each), load one with a tap, start a new one, and clear everything at the end of the day.
+
+1. Sign in as an admin and open the dashboard editor.
+2. Add the **Session Manager** widget (minimum 2 columns × 3 rows). It is added to all four grid layouts.
+3. Save the layout.
+
+There is nothing else to configure. Things to know:
+
+- **Sessions are kept in memory only.** Restarting the backend leaves one empty session, the same as the metadata and
+  lower thirds today (session-manager Req 1.1, 13.1).
+- **Locked while live.** While streaming or recording (including while a stream is starting), loading, creating, Delete
+  All and deleting the loaded session are refused; deleting another session and editing the loaded one still work.
+  Reset PTZ and Clear All lock at the same moments.
+
 ## Running in Development
 
 ### Full stack (recommended)

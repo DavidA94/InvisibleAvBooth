@@ -98,7 +98,7 @@ graph TD
 
 **No Staged section, no confirmation step**: Rather than a persistent "Staged" queue, the library offers **Show** (animated) and swipe **Go Live** (`skipAnimation`), and both activate immediately. This keeps the widget to two sections instead of three and removes the confusion of "what does staged mean?" _(Revised: the original design put a Preview Dialog between Show and activation. The shipped behavior activates directly and that was confirmed as intended; the `PreviewDialog` component is built and tested but unused. Mistaken activations are recovered with Dismiss / Force Clear. The original reasoning for dropping the dialog was not recorded.)_
 
-**Swipe-to-reveal actions**: Each row shows one primary button. Secondary actions are revealed by swiping. This reduces visual clutter while maintaining discoverability. The pattern is consistent across all rows.
+**Swipe-to-reveal actions**: Each row shows one primary button. Secondary actions are revealed by swiping (or by keyboard focus, session-manager design D6). This reduces visual clutter while maintaining discoverability. The pattern is consistent across all rows.
 
 **Force Clear bypasses everything**: The emergency clear action skips animation, ignores transition locks, and immediately hides the overlay. This is the "wrong content on screen" panic button.
 
@@ -496,6 +496,8 @@ _Added after the initial release. Requirements 5.23–5.27. Frontend only: no ne
 
 ### Swipe-to-Reveal Implementation
 
+_Note (session-manager design D6):_ the swipeable container is the shared `components/SwipeableRow.tsx` (with `SwipeableRow.css`). Besides swipes it reveals actions on keyboard focus, closes on blur or Escape, renders the row content before the action panels (Tab order), and has a click guard so a swipe never triggers the row's own button. On template rows the second, duplicate Go Live is `aria-hidden` and out of the Tab order.
+
 Each row uses a swipeable container (e.g., CSS `transform: translateX()` with touch event handlers). Actions are revealed as icon+label buttons (icon on top, label below, 2.5rem × 2.5rem). Only one row may be swiped open at a time — opening a new row closes the previous.
 
 ### Widget Registration and Connection Indicator
@@ -651,7 +653,7 @@ This is a static file directory, NOT an npm package. It does not participate in 
 4. **No-auto-dismiss items are never auto-dismissed**: An item with `autoDismissMs: null` never has a timer started, regardless of the previous item's timer state.
 5. **Backend phase is authoritative**: 5-second fallback advances state if overlay is unresponsive.
 6. **Canonical JSON prevents false duplicates**: Stored in sorted-key form; compared directly.
-7. **Library items are stable, and template items are fresh**: Template items are keyed by template ID and keep their list position. They are re-derived from the manifest on every manifest/template change (`_refreshTemplateItem`): unchanged content keeps the item as is; changed content replaces it in place with a new `id` so the on-air copy (which shares the old `id`) is never altered. Volunteer items maintain creation-time order regardless of edits.
+7. **Library items are stable, and template items are fresh**: Template items are keyed by template ID and keep their list position. They are re-derived from the manifest on every manifest/template change (`_refreshTemplateItem`): unchanged content keeps the item as is; changed content replaces it in place with a new `id` so the on-air copy (which shares the old `id`) is never altered. Volunteer items maintain creation-time order regardless of edits (until a Session Manager load replaces them; after a load, template items come first, then the session's volunteer items in saved order).
 8. **Single overlay client**: New connections forcibly disconnect the previous. No doubled graphics.
 9. **Overlay connection status is visible**: The widget's connection indicator reflects real-time overlay connectivity and resolution correctness.
 10. **A bad `startPage` never disturbs the screen**: `activate` with an invalid or unmeasured `startPage` is rejected before any state, timer, or overlay change. The library copy's `currentPage` is never modified by activation.

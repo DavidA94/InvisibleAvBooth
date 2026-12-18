@@ -333,14 +333,15 @@ To get the raw JWT token value (not the cookie), you can decode it from the `tok
 
 ### Events to listen for (server → client)
 
-| Event                          | Payload                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `stc:obs:state`                | `{ connected, streaming, recording, streamTimecode?, recordingTimecode?, commandedState }` |
-| `stc:session:manifest:updated` | `{ manifest, interpolatedStreamTitle }`                                                    |
-| `stc:obs:error`                | `{ error: { code, message }, retryExhausted?, context? }`                                  |
-| `stc:obs:error:resolved`       | `{ errorCode }`                                                                            |
-| `stc:device:capabilities`      | `{ deviceId, capabilities: { deviceType, features } }`                                     |
-| `notification`                 | `{ level, message }`                                                                       |
+| Event                          | Payload                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------- |
+| `stc:obs:state`                | `{ connected, streaming, recording, streamTimecode?, recordingTimecode?, commandedState }`  |
+| `stc:session:manifest:updated` | `{ manifest, interpolatedStreamTitle }`                                                     |
+| `stc:obs:error`                | `{ error: { code, message }, retryExhausted?, context? }`                                   |
+| `stc:obs:error:resolved`       | `{ errorCode }`                                                                             |
+| `stc:device:capabilities`      | `{ deviceId, capabilities: { deviceType, features } }`                                      |
+| `notification`                 | `{ level, message }`                                                                        |
+| `stc:session-manager:state`    | `{ sessions: [{ id, speaker, title, lowerThirdCount, hasData }], selectedId, maxSessions }` |
 
 ### Events to emit (client → server)
 
@@ -411,6 +412,14 @@ Event: `cts:obs:reconnect`
 
 No payload. Ack response: `{ "success": true }` or `{ "success": false, "error": "..." }`
 
+#### Session Manager command
+
+Event: `cts:session-manager:command`
+
+Payload: one of `{ "type": "select", "sessionId": "..." }`, `{ "type": "create" }`, `{ "type": "delete", "sessionId": "..." }`, `{ "type": "delete-all" }`.
+
+Ack response: `{ "success": true, "outcome": { "kind": "selected" | "already-selected" | "created" | "deleted" | "deleted-all" | "nothing-to-clear", ... } }` or `{ "success": false, "code": "LIVESTREAM_ACTIVE" | "RECORDING_ACTIVE" | "SESSION_LIMIT_REACHED" | "SESSION_NOT_FOUND" | "INVALID_COMMAND" | "INTERNAL_ERROR" }`. A command that changes state broadcasts `stc:session-manager:state` to every client before the acknowledgement.
+
 ---
 
 ## Notes
@@ -418,4 +427,4 @@ No payload. Ack response: `{ "success": true }` or `{ "success": false, "error":
 - All `POST`/`PUT` bodies must have `Content-Type: application/json` set in Postman.
 - The JWT cookie is `HttpOnly` — Postman's cookie jar handles it automatically after login.
 - OBS commands will fail with `OBS_UNREACHABLE` if no OBS instance is running or no device connection is configured.
-- The session manifest persists in memory until the backend restarts or you explicitly clear it via `cts:session:manifest:update` with empty fields.
+- The session manifest persists in memory until the backend restarts, you explicitly clear it via `cts:session:manifest:update` with empty fields, or a Session Manager command (load, create, delete of the loaded session, delete-all) replaces it.

@@ -335,11 +335,13 @@ All message building lives here so it is unit-testable without rendering:
 
 ### Components — `components/session-manager/`
 
-| File                       | Responsibility                                                                                                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SessionManagerWidget.tsx` | `WidgetContainer`, scrollable list, live-lock status line, pinned Delete All/New row, both `ConfirmationModal`s, pending state, toasts. ~150 lines; split if it grows. |
-| `SessionRow.tsx`           | One row: `SwipeableRow` wrapping the row button (3 lines) with a Delete action. Receives `summary`, `isSelected`, `isDeleteBlocked`, callbacks.                        |
-| `SessionManagerWidget.css` | Layout, selected styling, pinned footer, aria-disabled look, focus ring, reduced-motion.                                                                               |
+| File                         | Responsibility                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SessionManagerWidget.tsx`   | `WidgetContainer`, scrollable list, live-lock status line, pinned Delete All/New row, both `ConfirmationModal`s, pending state, toasts. ~150 lines; split if it grows. |
+| `SessionRow.tsx`             | One row: `SwipeableRow` wrapping the row button (3 lines) with a Delete action. Receives `summary`, `isSelected`, `isDeleteBlocked`, callbacks.                        |
+| `SessionManagerActions.tsx`  | The pinned footer: Live status line (`role="status"`), Delete All and New as native buttons with `aria-disabled`.                                                      |
+| `useSessionCommandRunner.ts` | One command at a time (ref guard), result → toast via `getResultToastMessage`, unique toast ids (counter), frontend logging of unexpected failures.                    |
+| `SessionManagerWidget.css`   | Layout, selected styling, pinned footer, aria-disabled look, focus ring, reduced-motion.                                                                               |
 
 Rules followed from `code-style.md`: no inline styles, `data-testid` constants added to `constants/testIds.ts` (`TEST_ID_SESSION_MANAGER_WIDGET`, `..._LIST`, `..._ROW`, `..._DELETE_BUTTON`, `..._NEW_BUTTON`, `..._DELETE_ALL_BUTTON`, `..._LOCK_STATUS`), `data-state` on rows (`selected` | `idle`) and on buttons (`blocked` | `pending` | `idle`), no abbreviations, `rem` units only.
 

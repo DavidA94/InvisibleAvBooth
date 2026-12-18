@@ -161,6 +161,8 @@ export const WIDGET_TYPE_REGISTRY: Record<string, WidgetTypeDefinition> = {
 export const WIDGET_TYPE_IDS: string[] = Object.keys(WIDGET_TYPE_REGISTRY);
 ```
 
+_The registry has since gained `soundboard` (3×3 minimum, sound-board-control spec) and `session-manager` (2×3 minimum, session-manager spec Req 9.1); `packages/shared/src/widgetTypeRegistry.ts` is the source of truth for the current entries._
+
 ### Grid Type Constants
 
 **File:** `packages/shared/src/gridTypes.ts`
@@ -685,7 +687,7 @@ const actualRows = Math.max(...cells.map(cell => cell.row + cell.rowSpan), 1);
 **Scale invariance (Req 2.10).** Scaling only works if nothing inside a widget is fixed in px. Two rules follow:
 
 - CSS: rem for every layout size. The Camera preset column (`.camera-controls-presets`) was `250px`; it is `15.625rem` (250px at 16px root).
-- JS width thresholds: define the threshold in rem and convert with `remToPx(rem)` from `src/utils/rem.ts`, which reads `getComputedStyle(document.documentElement).fontSize` at call time. A changed root font size resizes every rem-sized element, so the ResizeObserver fires and the comparison reruns at the new scale. Applies to `WidgetContainer` (indicator collapse, 12.5rem), `CameraWidget` (compact layout, 30rem), `computePaginationLayout` (Sound Board, takes the root font size as a parameter instead of a fixed 16), and `SwipeableRow` (action width, 3rem; gesture start distance and flick velocity stay px).
+- JS width thresholds: define the threshold in rem and convert with `remToPx(rem)` from `src/utils/rem.ts`, which reads `getComputedStyle(document.documentElement).fontSize` at call time. A changed root font size resizes every rem-sized element, so the ResizeObserver fires and the comparison reruns at the new scale. Applies to `WidgetContainer` (indicator collapse, 12.5rem), `CameraWidget` (compact layout, 30rem), `computePaginationLayout` (Sound Board, takes the root font size as a parameter instead of a fixed 16), and `SwipeableRow` (action width, 3rem; gesture start distance and flick velocity stay px). _(session-manager design D6: `SwipeableRow` now lives in `components/`, and its action panel widths are set in rem (`count × 3rem`) directly; `remToPx` is used only to convert that width for the gesture math.)_
 
 - react-select: indicator SVGs are a fixed 20px; below a ~13.3px root, 20px + 1rem padding exceeded the 2.5rem control and grew it. Sized as 1.25rem in `darkSelectStyles`.
 - react-select: it sizes paddings from a px `baseUnit` (4px), so dropdowns grew relative to content on smaller screens (the Camera selector was 2.73rem tall at 13.9px root vs 2.5rem at 16px, taking height from the presets). `darkSelectStyles` restates the value-container, input, indicator, and separator spacing in rem with identical values at 16px.
@@ -1297,7 +1299,7 @@ The seed script test (`seed-dashboard.test.ts`) SHALL verify:
 - Each widget placement is within grid bounds for its grid type
 - Each widget meets its min/max size constraints from the registry
 - Idempotent — second run produces no duplicates
-- All four grids contain the same widget set (`obs`, `lower-thirds`, `obs-preview`, `camera`)
+- All four grids contain the same widget set (any of `obs`, `lower-thirds`, `obs-preview`, `camera`, `soundboard`, `session-manager`)
 
 ---
 

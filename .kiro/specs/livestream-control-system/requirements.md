@@ -8,6 +8,7 @@ Invisible A/V Booth is a web-based, touch-first control interface for managing c
 
 ## Glossary
 
+- **Session (in this spec)**: the ONE working SessionManifest being edited. The Session Manager (`session-manager` spec) keeps several saved sessions and loads one of them into this working manifest.
 - **System**: Invisible A/V Booth as a whole.
 - **Backend**: The Node.js server that mediates all device communication, state management, and authentication.
 - **Widget**: A modular UI component that displays device state and provides controls for a specific device or function.
@@ -53,7 +54,7 @@ Invisible A/V Booth is a web-based, touch-first control interface for managing c
 #### Acceptance Criteria
 
 1. THE Backend SHALL maintain a SessionManifest containing Speaker Name, Sermon Title, and a structured ScriptureReference (bookId, chapter, verse, optional verseEnd) as a volatile in-memory object for the duration of a service session. The date is not a user-settable field — it is always set by the backend to today's ISO 8601 date during template interpolation.
-2. WHEN a client updates any field in the SessionManifest, THE Backend SHALL validate the update, persist it in memory, emit a `session:manifest:updated` event on the internal EventBus, and broadcast the updated SessionManifest to all connected clients via WebSocket.
+2. WHEN a client updates any field in the SessionManifest, THE Backend SHALL validate the update, persist it in memory, emit a `session:manifest:updated` event on the internal EventBus, and broadcast the updated SessionManifest to all connected clients via WebSocket. _(session-manager spec: `SessionManifestService.replace()` sets the whole manifest on a Session Manager load. It only receives snapshots this service produced earlier, which were validated when first saved.)_
 3. HAL services that require SessionManifest data (e.g., ObsService for metadata interpolation) SHALL subscribe to the `session:manifest:updated` event on the EventBus independently; no service SHALL be hard-coded as a recipient in the SessionManifest update path.
 4. THE Backend SHALL provide a REST endpoint to retrieve the current SessionManifest.
 5. IF the Backend restarts, THEN THE Backend SHALL initialize the SessionManifest with all fields absent (`{}`).
@@ -311,12 +312,12 @@ Invisible A/V Booth is a web-based, touch-first control interface for managing c
 
 #### Acceptance Criteria
 
-1. THE SessionManifest SHALL persist in backend memory for the lifetime of the backend process; it SHALL NOT be cleared on frontend page refresh or client reconnect.
+1. THE SessionManifest SHALL persist in backend memory for the lifetime of the backend process; it SHALL NOT be cleared on frontend page refresh or client reconnect. _(session-manager spec: the manifest also changes when the Session Manager loads another session, creates a new one, or deletes the loaded one; each saved session holds its own manifest, in memory only.)_
 2. WHEN a client reconnects, THE Backend SHALL send the current SessionManifest to that client as part of the initial state broadcast.
-3. WHILE streaming OR recording is active, THE Backend SHALL reject any request to clear the SessionManifest and SHALL return an error.
-4. AFTER both streaming and recording have stopped, THE SessionManifest SHALL remain available in memory until either the backend restarts or the operator explicitly clears it via the "Clear All" action.
-5. THE Frontend SHALL disable the "Clear All" button in the session metadata UI while `obsState.streaming || obsState.recording` is true.
-6. WHEN the backend restarts, THE SessionManifest SHALL be initialized with all fields absent (`{}`).
+3. WHILE streaming OR recording is active, THE Backend SHALL reject any request to clear the SessionManifest and SHALL return an error. _(Superseded in part by session-manager Req 14: "streaming OR recording" is decided by the shared live rule `computeLiveActivity`, which also counts any streaming platform in a status other than `idle`/`error`.)_
+4. AFTER both streaming and recording have stopped, THE SessionManifest SHALL remain available in memory until either the backend restarts or the operator explicitly clears it via the "Clear All" action. _(session-manager spec: or until a Session Manager load, New, or delete of the loaded session replaces it.)_
+5. THE Frontend SHALL disable the "Clear All" button in the session metadata UI while `obsState.streaming || obsState.recording` is true. _(Superseded in part by session-manager Req 14: "streaming OR recording" is decided by the shared live rule `computeLiveActivity`, which also counts any streaming platform in a status other than `idle`/`error`.)_
+6. WHEN the backend restarts, THE SessionManifest SHALL be initialized with all fields absent (`{}`). _(The Session Manager likewise starts with one empty session, session-manager Req 1.2.)_
 
 ---
 

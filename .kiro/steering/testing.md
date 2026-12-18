@@ -91,7 +91,7 @@ When no response is enqueued, the fake returns a sensible default. Errors are th
 All e2e tests use a shared harness (`tests/integration/harness.ts`) that provides:
 
 - `buildTestServer(opts?)` — creates an in-memory DB, applies schema, optionally seeds KJV data or platform configs, wires up the full app with fakes, and listens on an ephemeral port. Returns the app context, fakes, port, and a supertest agent.
-- `resetServer(server)` — truncates all tables and resets fakes between tests. Does not restart the server or re-register event bus listeners (~1ms).
+- `resetServer(server)` — truncates all tables, resets fakes, and resets `SessionManagerService` to one empty session (which also empties the live manifest and lower-third library). Does not restart the server or re-register event bus listeners (~1ms).
 - `destroyServer(server)` — tears down the server, services, and event bus listeners.
 - `loginAs(agent, authService, username, password, role)` — creates a user, logs in, changes password, and returns the auth cookie.
 - `loginAsAdmin(agent, authService)` — shorthand for creating and logging in as an ADMIN.
@@ -187,7 +187,7 @@ Each file in `support/routes/` exports functions that register mocks. Defaults a
 
 ### Domain Files
 
-Payload and route files are organized by domain. Only `obs.ts`, `session.ts`, and `auth.ts` are in scope for the initial release. Future domains (`audio.ts`, `camera.ts`, `overlays.ts`) are created when the corresponding widgets are built.
+Payload and route files are organized by domain, one file per domain in each folder (for example `obs.ts`, `session.ts`, `auth.ts`, `lowerThird.ts`, `platform.ts`, `template.ts`, `sessionManager.ts`). A new domain gets its files when its widget is built. `support/routes/sessionManager.ts` is a small fake Session Manager server that several pages can attach to, for two-tablet flows.
 
 ### Route Conventions
 

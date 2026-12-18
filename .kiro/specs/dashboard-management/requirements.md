@@ -32,7 +32,7 @@ This spec depends on the existing dashboard rendering infrastructure (`Dashboard
 
 1. THE `packages/shared` module SHALL export a `WIDGET_TYPE_REGISTRY` constant that maps each widget ID to its metadata: `displayName` (string), `minColSpan` (number), `maxColSpan` (number | null for unconstrained), `minRowSpan` (number), `maxRowSpan` (number | null for unconstrained).
 
-2. THE registry SHALL include entries for all existing widget types: `obs`, `lower-thirds`, `obs-preview`, `camera`. Future widget types are added by adding an entry to this registry.
+2. THE registry SHALL include entries for all existing widget types: `obs`, `lower-thirds`, `obs-preview`, `camera`, `soundboard` (sound-board-control spec) and `session-manager` (session-manager spec). Future widget types are added by adding an entry to this registry.
 
 3. THE backend SHALL use the registry to validate widget size constraints on save — rejecting placements that violate min/max spans with a descriptive error message (e.g., "Widget 'OBS' cannot be smaller than 2×2" or "Widget 'Camera' cannot exceed 8 columns").
 
