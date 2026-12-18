@@ -11,6 +11,7 @@ import { registerPlatformSocketHandlers } from "./socketModules/platformSocketMo
 import { registerLowerThirdSocketHandlers } from "./socketModules/lowerThirdSocketModule";
 import { registerCameraSocketHandlers } from "./socketModules/cameraSocketModule";
 import { registerMixerSocketHandlers } from "./socketModules/mixerSocketModule";
+import { registerSessionManagerSocketHandlers } from "./socketModules/sessionManagerSocketModule";
 
 const SocketContext = createContext<Socket | null>(null);
 
@@ -46,6 +47,7 @@ export function SocketProvider({ children }: SocketProviderProps): ReactNode {
     registerLowerThirdSocketHandlers(newSocket);
     registerCameraSocketHandlers(newSocket);
     registerMixerSocketHandlers(newSocket);
+    registerSessionManagerSocketHandlers(newSocket);
 
     return () => {
       newSocket.disconnect();

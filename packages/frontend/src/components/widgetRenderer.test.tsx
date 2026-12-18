@@ -13,6 +13,9 @@ vi.mock("./lower-thirds/LowerThirdWidget", () => ({
 vi.mock("./obs-preview/ObsPreviewWidget", () => ({
   ObsPreviewWidget: () => <div data-testid="mock-obs-preview-widget">OBS Preview Widget</div>,
 }));
+vi.mock("./session-manager/SessionManagerWidget", () => ({
+  SessionManagerWidget: () => <div data-testid="mock-session-manager-widget">Session Manager Widget</div>,
+}));
 vi.mock("./camera/CameraWidget", () => ({
   CameraWidget: () => <div data-testid="mock-camera-widget">Camera Widget</div>,
 }));
@@ -46,6 +49,11 @@ describe("renderWidget", () => {
   it("renders CameraWidget for widgetId 'camera'", () => {
     render(<>{renderWidget(makeCell("camera", "Camera"))}</>);
     expect(screen.getByTestId("mock-camera-widget")).toBeInTheDocument();
+  });
+
+  it("renders SessionManagerWidget for widgetId 'session-manager'", () => {
+    render(<>{renderWidget(makeCell("session-manager", "Session Manager"))}</>);
+    expect(screen.getByTestId("mock-session-manager-widget")).toBeInTheDocument();
   });
 
   it("renders placeholder for unknown widget ID with title", () => {

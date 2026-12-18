@@ -8,6 +8,7 @@ import { createLowerThirdSlice } from "./lowerThirdSlice";
 import { createObsPreviewSlice } from "./obsPreviewSlice";
 import { createCameraSlice } from "./cameraSlice";
 import { createMixerSlice } from "./mixerSlice";
+import { createSessionManagerSlice } from "./sessionManagerSlice";
 import type { AuthSlice } from "./authSlice";
 import type { ObsSlice } from "./obsSlice";
 import type { SessionManifestSlice } from "./sessionManifestSlice";
@@ -17,6 +18,7 @@ import type { LowerThirdSlice } from "./lowerThirdSlice";
 import type { ObsPreviewSlice } from "./obsPreviewSlice";
 import type { CameraSlice } from "./cameraSlice";
 import type { MixerSlice } from "./mixerSlice";
+import type { SessionManagerSlice } from "./sessionManagerSlice";
 
 export type AppStore = AuthSlice &
   ObsSlice &
@@ -26,7 +28,8 @@ export type AppStore = AuthSlice &
   LowerThirdSlice &
   ObsPreviewSlice &
   CameraSlice &
-  MixerSlice;
+  MixerSlice &
+  SessionManagerSlice;
 
 export const useStore = create<AppStore>()((...args) => ({
   ...createAuthSlice(...args),
@@ -38,4 +41,5 @@ export const useStore = create<AppStore>()((...args) => ({
   ...createObsPreviewSlice(...args),
   ...createCameraSlice(...args),
   ...createMixerSlice(...args),
+  ...createSessionManagerSlice(...args),
 }));

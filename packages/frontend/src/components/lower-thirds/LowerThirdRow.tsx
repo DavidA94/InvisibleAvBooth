@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { IonIcon } from "@ionic/react";
 import { chevronExpandOutline } from "ionicons/icons";
 import type { LowerThirdItem, AnimationPhase, TitleContent, TitleSubtitleContent, ScriptureContent } from "@invisible-av-booth/shared";
-import { SwipeableRow } from "./SwipeableRow";
+import { SwipeableRow } from "../SwipeableRow";
 import { ActiveCountdown } from "./ActiveCountdown";
 import { ShowPageButton } from "./ShowPageButton";
 
@@ -117,9 +117,19 @@ export function LowerThirdRow({
 
   const leftCount = section === "active" ? 1 : item.source === "volunteer" && !isActive ? 2 : 1;
 
+  // Template rows reveal the same "Go Live" on both sides so a volunteer can never swipe the wrong way. With keyboard
+  // reveal (SwipeableRow), that would be two identical Tab stops and two announcements; the second copy is for
+  // pointers only.
+  const isDuplicateGoLive = item.source === "template" && section === "library" && !isActive;
   const rightActions =
     section === "library" && !isActive ? (
-      <button className="lt-action-btn lt-action-go-live" onClick={() => onActivateImmediate?.(item.id)} disabled={transitionLocked} aria-label="Go Live">
+      <button
+        className="lt-action-btn lt-action-go-live"
+        onClick={() => onActivateImmediate?.(item.id)}
+        disabled={transitionLocked}
+        aria-label="Go Live"
+        {...(isDuplicateGoLive ? { "aria-hidden": true, tabIndex: -1 } : {})}
+      >
         <span className="lt-action-icon">⚡</span>
         <span className="lt-action-label">Go Live</span>
       </button>

@@ -325,7 +325,7 @@ All message building lives here so it is unit-testable without rendering:
 
 - `type SessionActionName = "load" | "create" | "delete-all" | "delete-selected"` (the four Blocked Actions of Req 8.3).
 - `formatLowerThirdCount(count): string`
-- `getLiveReason(obsState, platformStates): "livestream" | "recording" | null` (a thin wrapper over the shared `computeLiveActivity`, for appearance only)
+- `getLiveReason(activity: LiveActivity): "livestream" | "recording" | null` (the widget gets `activity` from `useLiveActivity()`, which wraps the shared `computeLiveActivity`; appearance only)
 - `getBlockedToastMessage(action: SessionActionName, reason): string`
 - `getLockStatusText(reason): string` (the two Req 8.6 texts)
 - `getResultToastMessage(command, result, context): { message: string; severity: "info" | "warning" | "error" } | null` (maps every outcome and code to its Req text and severity; returns `null` for `already-selected`)
@@ -375,7 +375,7 @@ After a successful delete, the widget focuses the selected row's button via a re
 3. `onFocus` on an action panel reveals that side. `onBlur` (focus leaving the whole row) closes it. `keydown` Escape on the row closes revealed actions.
 4. Respect `prefers-reduced-motion` for the 200 ms transition. The `transition` and `touch-action` styles move into CSS (an inline `transition` cannot be overridden by a media query), and the action panel widths become `rem`. Only the computed `transform` stays inline, with the code-style comment.
 5. Move the `.swipeable-*` rules out of `LowerThirdWidget.css` into a `SwipeableRow.css` imported by the component, so Session Manager does not depend on a Lower Thirds stylesheet.
-6. Callers keep the existing `onOpen` and `forceClose` props. `SessionManagerWidget` uses them so only one row is open at a time (`lower-thirds` Req 9.9).
+6. Callers keep the existing `onOpen` and `forceClose` props, and gain an optional `onClose` (called whenever revealed actions close, for any reason). `SessionManagerWidget` tracks the open row with `onOpen`/`onClose` and passes `forceClose={openRowId !== id}`, so only one row is open at a time and a tap on another row only closes it (`lower-thirds` Req 9.9, Req 3.1).
 7. Click handling for children (the row button): a child's `onClick` runs before the wrapper's `handleContentClick`, so the existing `didDrag` check cannot stop it. The component adds a capture-phase click guard that swallows a click only when the pointer actually swiped (offset beyond `MIN_DISTANCE_PX`, or a panel just opened), never for a plain tap with a few pixels of finger drift. The flag is cleared on pointer-up after a tick, so it cannot linger. Clicks with `event.detail === 0` (keyboard Enter/Space, assistive technology) are never swallowed. While any panel is revealed, a click on the content closes the panel and is swallowed (`lower-thirds` Req 9.9: tapping elsewhere closes it), so a tap meant to dismiss Delete never loads a session.
 8. The duplicate action panel Lower Thirds renders for template rows ("Go Live" in both panels) gets `aria-hidden` and `tabIndex={-1}` on the second copy, so D6 does not add a second identical Tab stop to existing screens.
 9. Delete is passed as `leftActions` (the panel revealed by swiping left, which sits on the right edge; the prop names describe the swipe direction, not the edge).

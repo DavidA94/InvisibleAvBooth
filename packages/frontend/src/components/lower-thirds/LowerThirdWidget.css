@@ -365,35 +365,6 @@
 
 /* ── Swipe Actions ───────────────────────────────────────────────────────── */
 
-.swipeable-row {
-  position: relative;
-  overflow: hidden;
-  flex-shrink: 0;
-  touch-action: pan-y;
-}
-
-.swipeable-actions {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: stretch;
-}
-
-.swipeable-actions--left {
-  right: 0;
-}
-
-.swipeable-actions--right {
-  left: 0;
-}
-
-.swipeable-content {
-  position: relative;
-  z-index: 1;
-  background: var(--color-surface-raised);
-}
-
 /* ── Expanded View ───────────────────────────────────────────────────────── */
 
 .lt-expanded-reference {

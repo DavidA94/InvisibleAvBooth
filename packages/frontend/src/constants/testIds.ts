@@ -373,3 +373,13 @@ export const TEST_ID_MIXER_VIEW_ALL_PRESETS_MODAL = "mixer-view-all-presets-moda
 export const TEST_ID_MIXER_PAGINATION = "mixer-pagination";
 export const TEST_ID_MIXER_PAGINATION_PREV = "mixer-pagination-prev";
 export const TEST_ID_MIXER_PAGINATION_NEXT = "mixer-pagination-next";
+
+// ── Session Manager ──────────────────────────────────────────────────────────
+export const TEST_ID_SESSION_MANAGER_WIDGET = "session-manager-widget";
+export const TEST_ID_SESSION_MANAGER_LIST = "session-manager-list";
+export const TEST_ID_SESSION_MANAGER_ROW = "session-manager-row";
+export const TEST_ID_SESSION_MANAGER_DELETE_BUTTON = "session-manager-delete-button";
+export const TEST_ID_SESSION_MANAGER_NEW_BUTTON = "session-manager-new-button";
+export const TEST_ID_SESSION_MANAGER_DELETE_ALL_BUTTON = "session-manager-delete-all-button";
+export const TEST_ID_SESSION_MANAGER_LOCK_STATUS = "session-manager-lock-status";
+export const TEST_ID_SESSION_MANAGER_LOADING = "session-manager-loading";

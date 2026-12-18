@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { SwipeableRow } from "./SwipeableRow";
 
 function getContent(): HTMLElement {
@@ -50,7 +52,7 @@ describe("SwipeableRow", () => {
         </SwipeableRow>,
       );
       const actions = screen.getByTestId("swipeable-row").querySelector(".swipeable-actions--left") as HTMLElement;
-      expect(actions.style.width).toBe("48px");
+      expect(actions.style.width).toBe("3rem");
     });
 
     it("renders left actions container with correct width for leftCount=2", () => {
@@ -68,7 +70,7 @@ describe("SwipeableRow", () => {
         </SwipeableRow>,
       );
       const actions = screen.getByTestId("swipeable-row").querySelector(".swipeable-actions--left") as HTMLElement;
-      expect(actions.style.width).toBe("96px");
+      expect(actions.style.width).toBe("6rem");
     });
 
     it("renders right actions container with correct width", () => {
@@ -78,16 +80,35 @@ describe("SwipeableRow", () => {
         </SwipeableRow>,
       );
       const actions = screen.getByTestId("swipeable-row").querySelector(".swipeable-actions--right") as HTMLElement;
-      expect(actions.style.width).toBe("48px");
+      expect(actions.style.width).toBe("3rem");
     });
 
-    it("applies touch-action: pan-y to content", () => {
+    // touch-action and the transition live in SwipeableRow.css (an inline transition could not be turned off by the
+    // prefers-reduced-motion media query). jsdom does not load the stylesheet, so assert the class hooks.
+    it("uses CSS classes for touch-action and the transition, and drops the transition while tracking", () => {
       render(
         <SwipeableRow leftActions={<button>Delete</button>}>
           <div>Content</div>
         </SwipeableRow>,
       );
-      expect(getContent().style.touchAction).toBe("pan-y");
+      const content = getContent();
+      expect(content.style.touchAction).toBe("");
+      expect(content.style.transition).toBe("");
+      expect(content).not.toHaveClass("swipeable-content--tracking");
+      fireEvent.pointerDown(content, { clientX: 200, timeStamp: 1000, pointerId: 1 });
+      expect(content).toHaveClass("swipeable-content--tracking");
+      fireEvent.pointerUp(content, { clientX: 200, timeStamp: 1010, pointerId: 1 });
+      expect(content).not.toHaveClass("swipeable-content--tracking");
+    });
+
+    it("puts the content before the action panels in DOM order, so Tab reaches the row body first", () => {
+      render(
+        <SwipeableRow leftActions={<button>Delete</button>} rightActions={<button>Go Live</button>}>
+          <button>Row</button>
+        </SwipeableRow>,
+      );
+      const buttons = screen.getAllByRole("button").map((button) => button.textContent);
+      expect(buttons).toEqual(["Row", "Go Live", "Delete"]);
     });
   });
 
@@ -424,6 +445,176 @@ describe("SwipeableRow", () => {
       );
       swipe(getContent(), 200, 195, 500); // too short and slow
       expect(onOpen).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Session Manager additions (session-manager design D6) ─────────────────
+
+  describe("click guard for child buttons", () => {
+    function renderWithChild(onActivate: () => void, extra: { leftActions?: ReactNode } = {}): HTMLElement {
+      render(
+        <SwipeableRow leftActions={extra.leftActions ?? <button>Delete</button>} leftCount={1}>
+          <button onClick={onActivate}>Row</button>
+        </SwipeableRow>,
+      );
+      return screen.getByText("Row");
+    }
+
+    /** Pointer down/move/up then the click the browser fires on release (detail 1 = a real pointer click). */
+    function pointerTap(target: HTMLElement, startX: number, endX: number, durationMs = 200): void {
+      fireEvent.pointerDown(target, { clientX: startX, timeStamp: 1000, pointerId: 1 });
+      if (endX !== startX) fireEvent.pointerMove(target, { clientX: endX, timeStamp: 1000 + durationMs, pointerId: 1 });
+      fireEvent.pointerUp(target, { clientX: endX, timeStamp: 1000 + durationMs, pointerId: 1 });
+      fireEvent.click(target, { detail: 1 });
+    }
+
+    it("a plain tap reaches the child", () => {
+      const onActivate = vi.fn();
+      pointerTap(renderWithChild(onActivate), 200, 200);
+      expect(onActivate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([4, 6, 8])("a tap that drifts %ipx still reaches the child", (drift) => {
+      const onActivate = vi.fn();
+      pointerTap(renderWithChild(onActivate), 200, 200 - drift, 400);
+      expect(onActivate).toHaveBeenCalledTimes(1);
+      expect(getTransform()).toBe("translateX(0px)");
+    });
+
+    it("a swipe that opens the panel does not trigger the child (mouse drag fires a click on release)", () => {
+      const onActivate = vi.fn();
+      pointerTap(renderWithChild(onActivate), 200, 180);
+      expect(onActivate).not.toHaveBeenCalled();
+      expect(getTransform()).toBe("translateX(-48px)");
+    });
+
+    it("a swipe that snaps back still does not trigger the child", () => {
+      const onActivate = vi.fn();
+      const row = renderWithChild(onActivate);
+      // Drag out past MIN_DISTANCE_PX, then back near the start before releasing: the row stays closed, but this was
+      // a swipe, not a tap. (jsdom ignores event time stamps, so a drag out-and-back is how to stay closed here.)
+      fireEvent.pointerDown(row, { clientX: 200, pointerId: 1 });
+      fireEvent.pointerMove(row, { clientX: 180, pointerId: 1 });
+      fireEvent.pointerMove(row, { clientX: 197, pointerId: 1 });
+      fireEvent.pointerUp(row, { clientX: 197, pointerId: 1 });
+      fireEvent.click(row, { detail: 1 });
+      expect(getTransform()).toBe("translateX(0px)");
+      expect(onActivate).not.toHaveBeenCalled();
+    });
+
+    it("a tap while the panel is open only closes it", () => {
+      const onActivate = vi.fn();
+      const row = renderWithChild(onActivate);
+      pointerTap(row, 200, 180);
+      pointerTap(row, 200, 200);
+      expect(onActivate).not.toHaveBeenCalled();
+      expect(getTransform()).toBe("translateX(0px)");
+    });
+
+    it("keyboard activation (detail 0) always reaches the child, even right after a swipe", () => {
+      const onActivate = vi.fn();
+      const row = renderWithChild(onActivate);
+      fireEvent.pointerDown(row, { clientX: 200, timeStamp: 1000, pointerId: 1 });
+      fireEvent.pointerMove(row, { clientX: 180, timeStamp: 1200, pointerId: 1 });
+      fireEvent.pointerUp(row, { clientX: 180, timeStamp: 1200, pointerId: 1 });
+      fireEvent.click(row, { detail: 0 });
+      expect(onActivate).toHaveBeenCalledTimes(1);
+    });
+
+    it("the swallow flag clears after a tick, so a later tap is not eaten", async () => {
+      vi.useFakeTimers();
+      try {
+        const onActivate = vi.fn();
+        const row = renderWithChild(onActivate);
+        fireEvent.pointerDown(row, { clientX: 200, timeStamp: 1000, pointerId: 1 });
+        fireEvent.pointerMove(row, { clientX: 188, timeStamp: 3000, pointerId: 1 });
+        fireEvent.pointerUp(row, { clientX: 188, timeStamp: 3000, pointerId: 1 }); // swipe with no click following
+        vi.advanceTimersByTime(1);
+        fireEvent.click(row, { detail: 1 });
+        expect(onActivate).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("keyboard and focus", () => {
+    function renderRow(callbacks: { onOpen?: () => void; onClose?: () => void } = {}): void {
+      render(
+        <>
+          <SwipeableRow leftActions={<button>Delete</button>} rightActions={<button>Go Live</button>} onOpen={callbacks.onOpen} onClose={callbacks.onClose}>
+            <button>Row</button>
+          </SwipeableRow>
+          <button>Outside</button>
+        </>,
+      );
+    }
+
+    it("focus entering the left action panel reveals it and calls onOpen", () => {
+      const onOpen = vi.fn();
+      renderRow({ onOpen });
+      act(() => screen.getByText("Delete").focus());
+      expect(getTransform()).toBe("translateX(-48px)");
+      expect(screen.getByTestId("swipeable-row")).toHaveAttribute("data-state", "open-left");
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it("focus entering the right action panel reveals that side", () => {
+      renderRow();
+      act(() => screen.getByText("Go Live").focus());
+      expect(getTransform()).toBe("translateX(48px)");
+    });
+
+    it("focus leaving the row closes the panel and calls onClose", () => {
+      const onClose = vi.fn();
+      renderRow({ onClose });
+      act(() => screen.getByText("Delete").focus());
+      act(() => screen.getByText("Outside").focus());
+      expect(getTransform()).toBe("translateX(0px)");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("moving focus within the row keeps it open on the focused side", () => {
+      renderRow();
+      act(() => screen.getByText("Delete").focus());
+      act(() => screen.getByText("Row").focus());
+      expect(getTransform()).toBe("translateX(-48px)");
+    });
+
+    it("Escape closes revealed actions", async () => {
+      renderRow();
+      act(() => screen.getByText("Delete").focus());
+      await userEvent.keyboard("{Escape}");
+      expect(getTransform()).toBe("translateX(0px)");
+    });
+
+    it("Tab order is content, then the action panels", async () => {
+      renderRow();
+      await userEvent.tab();
+      expect(screen.getByText("Row")).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByText("Go Live")).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByText("Delete")).toHaveFocus();
+    });
+
+    it("calls onClose when an action is clicked, and when forceClose closes it", () => {
+      const onClose = vi.fn();
+      const { rerender } = render(
+        <SwipeableRow leftActions={<button>Delete</button>} onClose={onClose} forceClose={false}>
+          <div>Content</div>
+        </SwipeableRow>,
+      );
+      swipe(getContent(), 200, 185);
+      fireEvent.click(screen.getByText("Delete"));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      swipe(getContent(), 200, 185);
+      rerender(
+        <SwipeableRow leftActions={<button>Delete</button>} onClose={onClose} forceClose={true}>
+          <div>Content</div>
+        </SwipeableRow>,
+      );
+      expect(onClose).toHaveBeenCalledTimes(2);
     });
   });
 });

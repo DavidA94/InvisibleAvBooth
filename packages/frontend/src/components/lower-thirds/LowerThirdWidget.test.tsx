@@ -140,6 +140,23 @@ describe("LowerThirdRow", () => {
     expect(screen.getByText("Template")).toBeInTheDocument();
   });
 
+  // Both swipe directions reveal Go Live on template rows; only one copy may be reachable by keyboard and screen
+  // reader, or the row would have two identical Tab stops (session-manager design D6).
+  it("exposes only one Go Live action to keyboard and assistive technology on a template row", () => {
+    const { container } = render(<LowerThirdRow item={templateItem} section="library" isActive={false} transitionLocked={false} />);
+    expect(screen.getAllByRole("button", { name: "Go Live" })).toHaveLength(1);
+    const copies = [...container.querySelectorAll('button[aria-label="Go Live"]')];
+    expect(copies).toHaveLength(2);
+    const hidden = copies.filter((button) => button.getAttribute("aria-hidden") === "true");
+    expect(hidden).toHaveLength(1);
+    expect(hidden[0]).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("keeps Go Live reachable on a volunteer row (its two panels differ)", () => {
+    render(<LowerThirdRow item={titleItem} section="library" isActive={false} transitionLocked={false} />);
+    expect(screen.getByRole("button", { name: "Go Live" })).not.toHaveAttribute("aria-hidden");
+  });
+
   it("shows the title after the template name for a Title template", () => {
     render(<LowerThirdRow item={templateItem} section="library" isActive={false} transitionLocked={false} />);
     expect(screen.getByTestId(TEST_ID_LOWER_THIRD_TEMPLATE_VALUE)).toHaveTextContent("John Smith");

@@ -1,0 +1,46 @@
+/* SwipeableRow — shared by Lower Thirds and the Session Manager (session-manager design D6).
+   The action panels sit under the content (absolute, lower z-index) and are revealed by moving the content
+   sideways. Content comes first in the DOM for keyboard order; stacking here keeps the drawing unchanged. */
+
+.swipeable-row {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  touch-action: pan-y;
+}
+
+.swipeable-actions {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+.swipeable-actions--left {
+  right: 0;
+}
+
+.swipeable-actions--right {
+  left: 0;
+}
+
+.swipeable-content {
+  position: relative;
+  z-index: 1;
+  background: var(--color-surface-raised);
+  /* pan-y: the browser keeps vertical scrolling, the row handles horizontal swipes. */
+  touch-action: pan-y;
+  transition: transform 200ms ease-out;
+}
+
+/* While the finger is down the content follows it exactly, with no easing lag. */
+.swipeable-content--tracking {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipeable-content {
+    transition: none;
+  }
+}
