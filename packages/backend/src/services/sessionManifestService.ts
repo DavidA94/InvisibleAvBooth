@@ -1,10 +1,9 @@
 import type { Database } from "better-sqlite3";
-import { BUS_OBS_STATE_CHANGED, BUS_SESSION_MANIFEST_UPDATED } from "../eventBus/types.js";
-import { interpolateTemplate, formatScripture } from "@invisible-av-booth/shared";
-import type { ScriptureReference } from "@invisible-av-booth/shared";
+import { BUS_SESSION_MANIFEST_UPDATED } from "../eventBus/types.js";
+import { interpolateTemplate, formatScripture, isLiveActivity } from "@invisible-av-booth/shared";
+import type { LiveActivity, ScriptureReference } from "@invisible-av-booth/shared";
 import { eventBus } from "../eventBus/eventBus.js";
 import type { SessionManifest } from "../gateway/modules/sessionManifest/types.js";
-import type { ObsState } from "../gateway/modules/obs/types.js";
 import type { JwtPayload } from "../services/authService.js";
 import { MetadataTemplateDao } from "../dao/metadataTemplateDao.js";
 import { logger } from "../logger.js";
@@ -22,28 +21,24 @@ export interface InterpolatedState {
 
 export class SessionManifestService {
   private manifest: SessionManifest = {};
-  private obsStreaming = false;
-  private obsRecording = false;
   private readonly dao: MetadataTemplateDao;
   private readonly database: Database;
   private cachedInterpolatedTitle = "";
   private cachedInterpolatedDescription = "";
   private cachedManifestReady = false;
-  private readonly obsStateHandler: (payload: { state: ObsState }) => void;
 
-  constructor(database: Database) {
+  /**
+   * @param getLiveActivity The shared live-protection rule (session-manager Req 14), built once in app.ts and read
+   *   at call time. Clear All used to keep its own OBS-only flags cached from bus events; that locked at different
+   *   moments than Reset PTZ and the Session Manager, and a cache built before the first OBS event read "not live"
+   *   after a backend restart mid-stream.
+   */
+  constructor(
+    database: Database,
+    private readonly getLiveActivity: () => LiveActivity,
+  ) {
     this.database = database;
     this.dao = new MetadataTemplateDao(database);
-
-    this.obsStateHandler = ({ state }: { state: ObsState }) => {
-      this.obsStreaming = state.streaming;
-      this.obsRecording = state.recording;
-    };
-    eventBus.subscribe(BUS_OBS_STATE_CHANGED, this.obsStateHandler);
-  }
-
-  destroy(): void {
-    eventBus.unsubscribe(BUS_OBS_STATE_CHANGED, this.obsStateHandler);
   }
 
   get(): SessionManifest {
@@ -66,19 +61,14 @@ export class SessionManifestService {
     if (this.manifest.descriptionTemplateId === "") delete this.manifest.descriptionTemplateId;
     this.recompute();
 
-    eventBus.emit(BUS_SESSION_MANIFEST_UPDATED, {
-      manifest: { ...this.manifest },
-      interpolatedStreamTitle: this.cachedInterpolatedTitle,
-      interpolatedDescription: this.cachedInterpolatedDescription,
-      manifestReady: this.cachedManifestReady,
-    });
+    this.emitUpdated();
 
     logger.info("Session manifest updated", { userId: actor.sub });
     return { success: true, value: { ...this.manifest } };
   }
 
   clear(actor: JwtPayload): Result<void, ValidationError> {
-    if (this.obsStreaming || this.obsRecording) {
+    if (isLiveActivity(this.getLiveActivity())) {
       return {
         success: false,
         error: { code: "CLEAR_BLOCKED_WHILE_LIVE", message: "Cannot clear manifest while streaming or recording" },
@@ -93,15 +83,36 @@ export class SessionManifestService {
     this.manifest = preserved;
     this.recompute();
 
+    this.emitUpdated();
+
+    logger.info("Session manifest cleared", { userId: actor.sub });
+    return { success: true, value: undefined };
+  }
+
+  /**
+   * Replace the whole manifest with a previously saved one (Session Manager load, session-manager Req 3.2).
+   *
+   * Why not `update()`: update merges, so it cannot remove a key the loaded session does not have (a speaker set in
+   * session A would survive loading an empty session B). Why not `clear()`: clear keeps the template selections,
+   * which is right for Clear All but wrong for a load, where the loaded session's own selections must win.
+   *
+   * No Live check and no actor: this is not user-facing. SessionManagerService owns the Live rule and logging, and it
+   * only passes snapshots that this service itself produced earlier (so they were validated when first saved).
+   * The input is copied so later changes to the caller's object can never alias the live manifest.
+   */
+  replace(manifest: SessionManifest): void {
+    this.manifest = structuredClone(manifest);
+    this.recompute();
+    this.emitUpdated();
+  }
+
+  private emitUpdated(): void {
     eventBus.emit(BUS_SESSION_MANIFEST_UPDATED, {
       manifest: { ...this.manifest },
       interpolatedStreamTitle: this.cachedInterpolatedTitle,
       interpolatedDescription: this.cachedInterpolatedDescription,
       manifestReady: this.cachedManifestReady,
     });
-
-    logger.info("Session manifest cleared", { userId: actor.sub });
-    return { success: true, value: undefined };
   }
 
   /**

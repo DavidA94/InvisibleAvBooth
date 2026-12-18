@@ -505,14 +505,14 @@ describe("CameraWidget", () => {
     });
 
     it.each`
-      scenario                            | obsOverrides                                                 | platformState
-      ${"recording"}                      | ${{ recording: true }}                                       | ${undefined}
-      ${"streaming"}                      | ${{ streaming: true }}                                       | ${undefined}
-      ${"a recording start is pending"}   | ${{ commandedState: { recording: true, streaming: false } }} | ${undefined}
-      ${"a stream start is pending"}      | ${{ commandedState: { recording: false, streaming: true } }} | ${undefined}
-      ${"a platform is streaming"}        | ${{}}                                                        | ${"streaming"}
-      ${"a platform is starting"}         | ${{}}                                                        | ${"starting"}
-      ${"a platform lost its OBS source"} | ${{}}                                                        | ${"no_source"}
+      scenario                            | obsOverrides           | platformState
+      ${"recording"}                      | ${{ recording: true }} | ${undefined}
+      ${"streaming"}                      | ${{ streaming: true }} | ${undefined}
+      ${"a platform is streaming"}        | ${{}}                  | ${"streaming"}
+      ${"a platform is starting"}         | ${{}}                  | ${"starting"}
+      ${"a platform is stopping"}         | ${{}}                  | ${"stopping"}
+      ${"a platform is recovering"}       | ${{}}                  | ${"recovering"}
+      ${"a platform lost its OBS source"} | ${{}}                  | ${"no_source"}
     `("is disabled with an explanation while $scenario", async ({ obsOverrides, platformState }) => {
       useStore.setState({
         obsState: { ...INITIAL_OBS_STATE, connected: true, ...obsOverrides },
@@ -525,6 +525,20 @@ describe("CameraWidget", () => {
 
       await userEvent.click(button);
       expect(mockEmit).not.toHaveBeenCalled();
+    });
+
+    // The shared live rule ignores commandedState (session-manager Req 14.5): it is left set when a stream is stopped
+    // inside OBS, and used to keep Reset PTZ locked with nothing live.
+    it("is enabled when only a leftover commandedState says live", () => {
+      useStore.setState({ obsState: { ...INITIAL_OBS_STATE, connected: true, commandedState: { recording: true, streaming: true } } });
+      render(<CameraWidget />);
+      expect(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON)).toBeEnabled();
+    });
+
+    it.each(["idle", "error"])("is enabled while the only platform is %s", (platformState) => {
+      useStore.setState({ platformStates: new Map([["yt-1", { state: platformState as "idle" | "error" }]]) });
+      render(<CameraWidget />);
+      expect(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON)).toBeEnabled();
     });
 
     it("re-enables once the recording stops", () => {

@@ -7,6 +7,7 @@ export * from "./constants/socketEvents.js";
 export * from "./constants/urls.js";
 export * from "./constants/preview.js";
 export * from "./constants/mixer.js";
+export * from "./constants/sessionManager.js";
 
 // Widget Type Registry
 export { WIDGET_TYPE_REGISTRY, WIDGET_TYPE_IDS } from "./widgetTypeRegistry.js";
@@ -87,3 +88,18 @@ export type { ScriptureReference, SessionManifestFields } from "./interpolation.
 
 // Scripture lookup
 export { MAX_CHAPTERS, MAX_VERSES, getChaptersForBook, getVerseRange, isChapterValid, isVerseValidForBook, isVerseValidForChapter } from "./scriptureLookup.js";
+
+// Live protection (one rule for every feature that refuses actions while live)
+export { computeLiveActivity, isLiveActivity } from "./liveActivity.js";
+export type { LiveActivity, LiveActivityInput } from "./liveActivity.js";
+
+// Session Manager Types
+export type {
+  SessionSummary,
+  SessionManagerState,
+  SessionManagerCommand,
+  SessionManagerCommandType,
+  SessionManagerErrorCode,
+  SessionManagerOutcome,
+  SessionManagerResult,
+} from "./types/sessionManager.js";

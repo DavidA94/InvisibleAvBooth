@@ -50,6 +50,8 @@ import { MetadataTemplateDao } from "./dao/metadataTemplateDao.js";
 import { createPlatformRouter, cleanupStaleOAuthStates } from "./routes/platformRoutes.js";
 import { createOverlayLogRouter } from "./routes/overlayLogRoutes.js";
 import { authenticate, requirePasswordChanged, requireRole } from "./middleware/auth.js";
+import { computeLiveActivity, isLiveActivity } from "@invisible-av-booth/shared";
+import type { LiveActivity } from "@invisible-av-booth/shared";
 
 export interface AppDependencies {
   database: Database;
@@ -91,12 +93,27 @@ export function buildApp(deps: AppDependencies): AppContext {
 
   cleanupStaleOAuthStates(database);
 
-  const manifestService = new SessionManifestService(database);
   const obsService = new ObsService(
     database,
     { initialDelayMs: 1000, maxDelayMs: 30000, maxAttempts: 10, backoffFactor: 2, jitterMs: 500 },
     obsClient as never,
   );
+
+  // The ONE live-protection rule (session-manager Req 14, design D11), evaluated at call time from the services'
+  // current state, never cached, so a backend restart mid-stream or a hot-reloaded platform cannot leave a stale
+  // answer. Every guard that refuses actions while live (Reset PTZ, Clear All, Session Manager) is given this
+  // function; add new guards here rather than writing another rule. `platformService` is assigned below; this
+  // closure only runs at request time, after buildApp has returned.
+  const getLiveActivity = (): LiveActivity => {
+    const obs = obsService.getState();
+    return computeLiveActivity({
+      obsStreaming: obs.streaming,
+      obsRecording: obs.recording,
+      platformStatuses: [...platformService.getPlatformStates().values()].map((platform) => platform.status),
+    });
+  };
+
+  const manifestService = new SessionManifestService(database, getLiveActivity);
 
   const app = express();
   app.use(express.json());
@@ -146,13 +163,8 @@ export function buildApp(deps: AppDependencies): AppContext {
   const obsNdiPreviewSource = new ObsNdiPreviewSource(database, videoPreviewManager);
   const cameraService = new CameraService(database, videoPreviewManager);
   // Camera PTZ reset sweeps the head on air, so CameraService refuses it while anything is live. Wired here so
-  // the camera domain does not import OBS/streaming. "Live" covers actual and commanded OBS state plus any platform
-  // that is not idle/errored (a pending start/stop is still a live window).
-  cameraService.setLiveActivityGuard(() => {
-    const obs = obsService.getState();
-    if (obs.recording || obs.streaming || obs.commandedState.recording || obs.commandedState.streaming) return true;
-    return [...platformService.getPlatformStates().values()].some((p) => p.status !== "idle" && p.status !== "error");
-  });
+  // the camera domain does not import OBS/streaming. Uses the shared rule above, not its own.
+  cameraService.setLiveActivityGuard(() => isLiveActivity(getLiveActivity()));
   const mixerService = new MixerService(database, mixerDriverFactory);
 
   // Preset routes need cameraService for position capture

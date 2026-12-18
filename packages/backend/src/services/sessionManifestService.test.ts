@@ -1,38 +1,22 @@
 import BetterSqlite3 from "better-sqlite3";
-import { BUS_OBS_STATE_CHANGED, BUS_SESSION_MANIFEST_UPDATED } from "../eventBus/types.js";
+import { BUS_SESSION_MANIFEST_UPDATED } from "../eventBus/types.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as fc from "fast-check";
 import { SessionManifestService, DEFAULT_STREAM_TITLE_TEMPLATE } from "./sessionManifestService.js";
 import { interpolateTemplate } from "@invisible-av-booth/shared";
 import { eventBus } from "../eventBus/eventBus.js";
 import { applySchema } from "../database/schema.js";
-import type { ObsState } from "../gateway/modules/obs/types.js";
+import type { LiveActivity } from "@invisible-av-booth/shared";
 import type { JwtPayload } from "./authService.js";
 import type { Database } from "better-sqlite3";
 
 const actor: JwtPayload = { sub: "u1", username: "admin", role: "ADMIN", iat: 0, exp: 9999999999 };
 
-const liveObsState: ObsState = {
-  connected: true,
-  streaming: true,
-  recording: false,
-  commandedState: { streaming: true, recording: false },
-};
-const recordingObsState: ObsState = {
-  connected: true,
-  streaming: false,
-  recording: true,
-  commandedState: { streaming: false, recording: true },
-};
-const idleObsState: ObsState = {
-  connected: true,
-  streaming: false,
-  recording: false,
-  commandedState: { streaming: false, recording: false },
-};
+// The shared live rule is injected (session-manager Req 14). Tests drive it directly instead of emitting OBS events.
+let liveActivity: LiveActivity = { livestream: false, recording: false };
+const getLiveActivity = (): LiveActivity => liveActivity;
 
 let database: Database;
-const services: SessionManifestService[] = [];
 const cleanups: Array<() => void> = [];
 
 function createDatabase(): Database {
@@ -54,21 +38,17 @@ function insertKjvVerse(bookId: number, chapter: number, verse: number, text: st
 }
 
 function makeService(): SessionManifestService {
-  const service = new SessionManifestService(database);
-  services.push(service);
-  return service;
+  return new SessionManifestService(database, getLiveActivity);
 }
 
 beforeEach(() => {
   database = createDatabase();
-  eventBus.emit(BUS_OBS_STATE_CHANGED, { state: idleObsState });
+  liveActivity = { livestream: false, recording: false };
 });
 
 afterEach(() => {
   cleanups.forEach((fn) => fn());
   cleanups.length = 0;
-  services.forEach((service) => service.destroy());
-  services.length = 0;
   database.close();
   vi.restoreAllMocks();
 });
@@ -147,26 +127,72 @@ describe("SessionManifestService.clear", () => {
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({ manifest: expect.any(Object) }));
   });
 
-  it("is blocked while streaming", () => {
+  it.each`
+    livestream | recording
+    ${true}    | ${false}
+    ${false}   | ${true}
+    ${true}    | ${true}
+  `("is blocked by the shared live rule (livestream=$livestream, recording=$recording)", ({ livestream, recording }: LiveActivity) => {
     const service = makeService();
-    eventBus.emit(BUS_OBS_STATE_CHANGED, { state: liveObsState });
+    service.update({ speaker: "John" }, actor);
+    liveActivity = { livestream, recording };
     const result = service.clear(actor);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.code).toBe("CLEAR_BLOCKED_WHILE_LIVE");
+    expect(service.get().speaker).toBe("John");
   });
 
-  it("is blocked while recording", () => {
+  it("reads the live rule at call time, so it is allowed once live activity ends", () => {
     const service = makeService();
-    eventBus.emit(BUS_OBS_STATE_CHANGED, { state: recordingObsState });
-    const result = service.clear(actor);
-    expect(result.success).toBe(false);
-  });
-
-  it("is allowed after streaming stops", () => {
-    const service = makeService();
-    eventBus.emit(BUS_OBS_STATE_CHANGED, { state: liveObsState });
-    eventBus.emit(BUS_OBS_STATE_CHANGED, { state: idleObsState });
+    liveActivity = { livestream: true, recording: false };
+    expect(service.clear(actor).success).toBe(false);
+    liveActivity = { livestream: false, recording: false };
     expect(service.clear(actor).success).toBe(true);
+  });
+});
+
+describe("SessionManifestService.replace", () => {
+  it("replaces the whole manifest, removing keys the new manifest does not have", () => {
+    insertTemplate("t1", "Default", "title", "{Speaker}");
+    const service = makeService();
+    service.update({ speaker: "John", title: "Grace", titleTemplateId: "t1" }, actor);
+    service.replace({ title: "Hope" });
+    expect(service.get()).toEqual({ title: "Hope" });
+  });
+
+  it("recomputes interpolation and manifestReady", () => {
+    insertTemplate("t1", "Default", "title", "{Speaker}");
+    const service = makeService();
+    service.replace({ speaker: "Ann", titleTemplateId: "t1" });
+    expect(service.getInterpolated()).toEqual(expect.objectContaining({ interpolatedStreamTitle: "Ann", manifestReady: true }));
+    service.replace({});
+    expect(service.getInterpolated().manifestReady).toBe(false);
+  });
+
+  it("emits BUS_SESSION_MANIFEST_UPDATED exactly once with the new manifest", () => {
+    const service = makeService();
+    const handler = vi.fn();
+    eventBus.subscribe(BUS_SESSION_MANIFEST_UPDATED, handler);
+    cleanups.push(() => eventBus.unsubscribe(BUS_SESSION_MANIFEST_UPDATED, handler));
+    service.replace({ speaker: "Ann" });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ manifest: { speaker: "Ann" } }));
+  });
+
+  it("is not blocked while live (the Session Manager owns that rule)", () => {
+    const service = makeService();
+    liveActivity = { livestream: true, recording: true };
+    service.replace({ speaker: "Ann" });
+    expect(service.get().speaker).toBe("Ann");
+  });
+
+  it("does not alias the caller's object", () => {
+    const service = makeService();
+    const input = { speaker: "Ann", scripture: { bookId: 1, chapter: 1, verse: 1 } };
+    service.replace(input);
+    input.speaker = "Changed";
+    input.scripture.chapter = 9;
+    expect(service.get()).toEqual({ speaker: "Ann", scripture: { bookId: 1, chapter: 1, verse: 1 } });
   });
 });
 
@@ -419,8 +445,8 @@ describe("Property: manifestReady determinism", () => {
                 .prepare("INSERT INTO metadata_templates (id, name, category, formatString, roleMinimum, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
                 .run("t1", "Test", "title", "{Speaker} – {Title}", "AvVolunteer", new Date().toISOString());
             }
-            const service1 = new SessionManifestService(freshDatabase);
-            const service2 = new SessionManifestService(freshDatabase);
+            const service1 = new SessionManifestService(freshDatabase, getLiveActivity);
+            const service2 = new SessionManifestService(freshDatabase, getLiveActivity);
             const manifest = {
               ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined)),
               ...(hasTitleTemplate ? { titleTemplateId: "t1" } : {}),
@@ -428,8 +454,6 @@ describe("Property: manifestReady determinism", () => {
             service1.update(manifest, actor);
             service2.update(manifest, actor);
             expect(service1.getInterpolated().manifestReady).toBe(service2.getInterpolated().manifestReady);
-            service1.destroy();
-            service2.destroy();
           } finally {
             freshDatabase.close();
           }

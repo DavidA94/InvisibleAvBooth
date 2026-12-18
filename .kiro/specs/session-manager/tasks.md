@@ -10,26 +10,26 @@ Comments follow the AGENTS.md rule: explain WHY (constraints, tradeoffs, what br
 
 ## Phase 1: Shared Types, Constants & Registry
 
-- [ ] 1. Add `packages/shared/src/types/sessionManager.ts` — `SessionSummary`, `SessionManagerState`, `SessionManagerCommand` (`select | create | delete | delete-all`), `SessionManagerErrorCode` (including `INVALID_COMMAND`), `SessionManagerOutcome` (including `deleted-all` and `nothing-to-clear`), `SessionManagerResult`. Export from `index.ts`.
+- [x] 1. Add `packages/shared/src/types/sessionManager.ts` — `SessionSummary`, `SessionManagerState`, `SessionManagerCommand` (`select | create | delete | delete-all`), `SessionManagerErrorCode` (including `INVALID_COMMAND`), `SessionManagerOutcome` (including `deleted-all` and `nothing-to-clear`), `SessionManagerResult`. Export from `index.ts`.
   - _Requirements: 11_
 
-- [ ] 2. Add `packages/shared/src/constants/sessionManager.ts` — `MAX_SESSIONS` (20, with the WHY comment from Req 1.5), `NEW_SESSION_DISPLAY_NAME`, and pure `getSessionDisplayName(speaker)` (trims; empty → "New Session"). Export. Unit tests including whitespace-only speaker.
+- [x] 2. Add `packages/shared/src/constants/sessionManager.ts` — `MAX_SESSIONS` (20, with the WHY comment from Req 1.5), `NEW_SESSION_DISPLAY_NAME`, and pure `getSessionDisplayName(speaker)` (trims; empty → "New Session"). Export. Unit tests including whitespace-only speaker.
   - _Requirements: 1.5, 2.2_
 
-- [ ] 3. Add `CTS_SESSION_MANAGER_COMMAND` and `STC_SESSION_MANAGER_STATE` to `socketEvents.ts`. Update `socketEvents.test.ts`.
+- [x] 3. Add `CTS_SESSION_MANAGER_COMMAND` and `STC_SESSION_MANAGER_STATE` to `socketEvents.ts`. Update `socketEvents.test.ts`.
   - _Requirements: 11_
 
-- [ ] 4. Add `session-manager` to `WIDGET_TYPE_REGISTRY` in `packages/shared/src/widgetTypeRegistry.ts` (displayName "Session Manager", min 2×3, no max, with the WHY comment). Update the doc comment above the registry (it lists only four of the five existing widgets). Create `widgetTypeRegistry.test.ts` (none exists) asserting every entry's shape and the new entry's values.
+- [x] 4. Add `session-manager` to `WIDGET_TYPE_REGISTRY` in `packages/shared/src/widgetTypeRegistry.ts` (displayName "Session Manager", min 2×3, no max, with the WHY comment). Update the doc comment above the registry (it lists only four of the five existing widgets). Create `widgetTypeRegistry.test.ts` (none exists) asserting every entry's shape and the new entry's values.
   - _Requirements: 9.1_
 
 ---
 
 ## Phase 2: Backend
 
-- [ ] 5. Add `packages/shared/src/liveActivity.ts` — `LiveActivity` and pure `computeLiveActivity({ obsStreaming, obsRecording, platformStatuses })` (D11). `livestream` = OBS streaming or any platform status other than `idle`/`error`; `recording` = OBS recording; `commandedState` is not an input. WHY comment: this is the single definition of live protection, and any feature that refuses actions while live must use it. Export from `index.ts`. Unit tests with `it.each` over every platform status, OBS streaming and recording combinations, and an empty platform list.
+- [x] 5. Add `packages/shared/src/liveActivity.ts` — `LiveActivity` and pure `computeLiveActivity({ obsStreaming, obsRecording, platformStatuses })` (D11). `livestream` = OBS streaming or any platform status other than `idle`/`error`; `recording` = OBS recording; `commandedState` is not an input. WHY comment: this is the single definition of live protection, and any feature that refuses actions while live must use it. Export from `index.ts`. Unit tests with `it.each` over every platform status, OBS streaming and recording combinations, and an empty platform list.
   - _Requirements: 14.1, 14.5_
 
-- [ ] 6. Adopt the shared rule in the existing guards (D11):
+- [x] 6. Adopt the shared rule in the existing guards (D11):
   - Backend: in `app.ts`, build `getLiveActivity()` from `obsService.getState()` and `platformService.getPlatformStates()` at call time. Pass it to `cameraService.setLiveActivityGuard` (replacing the inline rule) and to `SessionManifestService` as a constructor parameter; `clear()` uses it and the cached `BUS_OBS_STATE_CHANGED` flags and their subscription are removed. Keep the existing refusal messages and `CLEAR_BLOCKED_WHILE_LIVE` code (Req 14.6).
   - Frontend: `CameraWidget` (Reset PTZ `isLive`) and `SessionManifestModal` (Clear All `isLive`) call `computeLiveActivity` with the store's `obsState` and `platformStates` (status in `.state`), replacing their inline rules and the "keep the two definitions in step" comment.
   - Tests: update existing tests that relied on `commandedState` locking Reset PTZ; add that Clear All is refused (backend) and disabled (frontend) while a platform is `starting`, `stopping` or `no_source`; add that Reset PTZ is not refused by a leftover `commandedState` alone; existing Reset PTZ and Clear All tests otherwise pass unchanged.

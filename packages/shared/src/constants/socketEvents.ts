@@ -89,3 +89,13 @@ export const STO_LOWER_THIRD_FORCE_CLEAR = "sto:lower-third:force-clear" as cons
 export const OTS_LOWER_THIRD_PHASE = "ots:lower-third:phase" as const;
 export const OTS_LOWER_THIRD_RESOLUTION = "ots:lower-third:resolution" as const;
 export const OTS_LOWER_THIRD_PAGES = "ots:lower-third:pages" as const;
+
+// ── Session Manager: Client → Server ──────────────────────────────────────────
+
+// Payload: SessionManagerCommand. Acknowledged with SessionManagerResult.
+export const CTS_SESSION_MANAGER_COMMAND = "cts:session-manager:command" as const;
+
+// ── Session Manager: Server → Client ──────────────────────────────────────────
+
+// Payload: SessionManagerState (summaries only; the selected session's full data rides the manifest and lower-third events).
+export const STC_SESSION_MANAGER_STATE = "stc:session-manager:state" as const;

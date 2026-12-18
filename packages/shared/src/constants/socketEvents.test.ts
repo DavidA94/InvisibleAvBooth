@@ -17,6 +17,8 @@ import {
   CTS_MIXER_SET,
   CTS_MIXER_PRESET_ACTIVATE,
   CTS_MIXER_WIDGET_PRESENT,
+  CTS_SESSION_MANAGER_COMMAND,
+  STC_SESSION_MANAGER_STATE,
 } from "./socketEvents";
 
 describe("socketEvents", () => {
@@ -49,6 +51,11 @@ describe("socketEvents", () => {
     expect(STC_MIXER_ERROR_RESOLVED).toMatch(/^stc:/);
   });
 
+  it("session manager events use their direction prefixes", () => {
+    expect(CTS_SESSION_MANAGER_COMMAND).toBe("cts:session-manager:command");
+    expect(STC_SESSION_MANAGER_STATE).toBe("stc:session-manager:state");
+  });
+
   it("all event names are unique", () => {
     const allEvents = [
       CTS_OBS_COMMAND,
@@ -68,6 +75,8 @@ describe("socketEvents", () => {
       CTS_MIXER_SET,
       CTS_MIXER_PRESET_ACTIVATE,
       CTS_MIXER_WIDGET_PRESENT,
+      CTS_SESSION_MANAGER_COMMAND,
+      STC_SESSION_MANAGER_STATE,
     ];
     expect(new Set(allEvents).size).toBe(allEvents.length);
   });

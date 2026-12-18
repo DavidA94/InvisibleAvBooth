@@ -106,7 +106,6 @@ export function resetServer(server: TestServer): void {
 
 export function destroyServer(server: TestServer): void {
   server.ctx.obsService.destroy();
-  server.ctx.manifestService.destroy();
   server.ctx.platformService.destroy();
   server.ctx.lowerThirdService.destroy();
   server.ctx.cameraService.destroy();

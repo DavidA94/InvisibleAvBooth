@@ -11,8 +11,9 @@ import { useDoubleTapToCenter } from "../../hooks/useDoubleTapToCenter";
 import { useStore } from "../../store";
 import { useSocket } from "../../providers/SocketProvider";
 import { useResizeObserver } from "../../hooks/useResizeObserver";
+import { useLiveActivity } from "../../hooks/useLiveActivity";
 import { remToPx } from "../../utils/rem";
-import { CTS_CAMERA_SET, CTS_CAMERA_PRESET_ACTIVATE, CTS_CAMERA_PTZ_RESET } from "@invisible-av-booth/shared";
+import { CTS_CAMERA_SET, CTS_CAMERA_PRESET_ACTIVATE, CTS_CAMERA_PTZ_RESET, isLiveActivity } from "@invisible-av-booth/shared";
 import type { CameraState, CameraFeature } from "@invisible-av-booth/shared";
 import { Modal } from "../Modal";
 import {
@@ -98,16 +99,9 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
   const [modalOpen, setModalOpen] = useState(false);
   const [resetPending, setResetPending] = useState(false);
 
-  // Reset sweeps the head on air, so it is blocked while anything is live. Mirrors the backend guard in app.ts
-  // (which is the real enforcement); keep the two definitions of "live" in step.
-  const obsState = useStore((s) => s.obsState);
-  const platformStates = useStore((s) => s.platformStates);
-  const isLive =
-    obsState.recording ||
-    obsState.streaming ||
-    obsState.commandedState.recording ||
-    obsState.commandedState.streaming ||
-    [...platformStates.values()].some((p) => p.state !== "idle" && p.state !== "error");
+  // Reset sweeps the head on air, so it is blocked while anything is live. Uses the shared live rule
+  // (session-manager Req 14), the same one the backend guard in app.ts enforces.
+  const isLive = isLiveActivity(useLiveActivity());
   const canResetPtz = (currentState?.capabilities.tapToCenter ?? false) && features.some((f) => f === "pan" || f === "tilt");
 
   const handleResetPtz = useCallback((): void => {

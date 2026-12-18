@@ -28,6 +28,8 @@ export interface WidgetTypeDefinition {
  * - Camera: Video + joystick + presets. Needs 3×2 minimum (compact layout
  *   with video-only view; tapping opens full control modal).
  *   Unconstrained max — uses extra space for larger preview and expanded controls.
+ * - Sound Board: 3×3 minimum (see the entry comment).
+ * - Session Manager: 2×3 minimum (see the entry comment).
  *
  * On 3-column grids (small-portrait), all widgets stack at full width (3 cols).
  * On 7-column grids (small-landscape, large-portrait), widgets can sit side-by-side.
@@ -68,6 +70,16 @@ export const WIDGET_TYPE_REGISTRY: Record<string, WidgetTypeDefinition> = {
     // cover name + gain button + fader/meter + mute + preset row. Unconstrained
     // max — uses extra space for more channels/presets (Req 5.1).
     minColSpan: 3,
+    maxColSpan: null,
+    minRowSpan: 3,
+    maxRowSpan: null,
+  },
+  "session-manager": {
+    displayName: "Session Manager",
+    // 2×3 (session-manager Req 9.1): two columns fit the side-by-side Delete All / New buttons at the 2.75rem touch
+    // minimum; three rows fit the title bar, at least two session rows and the pinned button row. The narrowest grid
+    // has 3 columns, so the widget fits every grid the editor adds it to. Unconstrained max: more rows show more sessions.
+    minColSpan: 2,
     maxColSpan: null,
     minRowSpan: 3,
     maxRowSpan: null,

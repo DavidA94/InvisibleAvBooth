@@ -2,11 +2,12 @@ import { useState, useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import { IonInput, IonText, IonPopover } from "@ionic/react";
 import Select from "react-select";
-import { CTS_SESSION_MANIFEST_UPDATE, interpolateTemplate } from "@invisible-av-booth/shared";
+import { CTS_SESSION_MANIFEST_UPDATE, interpolateTemplate, isLiveActivity } from "@invisible-av-booth/shared";
 import { darkSelectStyles } from "../theme/selectStyles";
 import { useStore } from "../store";
 import { STORAGE_KEY_MANIFEST_TITLE_TEMPLATE, STORAGE_KEY_MANIFEST_DESCRIPTION_TEMPLATE } from "../constants/storageKeys";
 import { useSocket } from "../providers/SocketProvider";
+import { useLiveActivity } from "../hooks/useLiveActivity";
 import { Modal } from "./Modal";
 import { ScriptureReferenceInput } from "./scripture/ScriptureReferenceInput";
 import { buildDraftManifest, computeRequiredTokens, hasDescriptionContent, type Template } from "./sessionManifestLogic";
@@ -41,7 +42,7 @@ function rememberTemplate(key: string, id: string): void {
 
 export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalProps): ReactNode {
   const storeManifest = useStore((s) => s.manifest);
-  const obsState = useStore((s) => s.obsState);
+  const liveActivity = useLiveActivity();
   const socket = useSocket();
 
   const [speaker, setSpeaker] = useState("");
@@ -175,7 +176,8 @@ export function SessionManifestModal({ isOpen, onClose }: SessionManifestModalPr
     setError("");
   };
 
-  const isLive = obsState.streaming || obsState.recording;
+  // Clear All is refused by the backend while live; grey it with the same shared rule (session-manager Req 14).
+  const isLive = isLiveActivity(liveActivity);
 
   const footer = (
     <div className="manifest-footer">

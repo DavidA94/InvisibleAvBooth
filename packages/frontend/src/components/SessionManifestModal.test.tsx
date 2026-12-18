@@ -40,6 +40,7 @@ beforeEach(() => {
     interpolatedDescription: "",
     manifestReady: false,
     notifications: [],
+    platformStates: new Map(),
   });
   vi.clearAllMocks();
 });
@@ -106,6 +107,29 @@ describe("SessionManifestModal", () => {
     useStore.setState({ obsState: { ...INITIAL_OBS_STATE, recording: true, commandedState: { streaming: false, recording: true } } });
     render(<SessionManifestModal isOpen={true} onClose={onClose} />);
     expect(screen.getByTestId(TEST_ID_MANIFEST_CLEAR)).toBeDisabled();
+  });
+
+  // Clear All uses the shared live rule (session-manager Req 14), so a platform that is live locks it even before
+  // OBS reports streaming (stream start creates the broadcasts first).
+  it.each(["starting", "streaming", "recovering", "stopping", "no_source"] as const)("Clear All is disabled while a platform is %s", (status) => {
+    mockTemplates();
+    useStore.setState({ platformStates: new Map([["youtube", { state: status }]]) });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    expect(screen.getByTestId(TEST_ID_MANIFEST_CLEAR)).toBeDisabled();
+  });
+
+  it.each(["idle", "error"] as const)("Clear All is enabled while the only platform is %s", (status) => {
+    mockTemplates();
+    useStore.setState({ platformStates: new Map([["youtube", { state: status }]]) });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    expect(screen.getByTestId(TEST_ID_MANIFEST_CLEAR)).toBeEnabled();
+  });
+
+  it("Clear All is enabled when only a leftover commandedState says live", () => {
+    mockTemplates();
+    useStore.setState({ obsState: { ...INITIAL_OBS_STATE, commandedState: { streaming: true, recording: true } } });
+    render(<SessionManifestModal isOpen={true} onClose={onClose} />);
+    expect(screen.getByTestId(TEST_ID_MANIFEST_CLEAR)).toBeEnabled();
   });
 
   it("Save does nothing when socket is null", () => {

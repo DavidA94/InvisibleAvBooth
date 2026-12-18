@@ -45,7 +45,7 @@ beforeEach(() => {
   database = createDatabase();
   seedKjv(database);
   dao = new MetadataTemplateDao(database);
-  manifestService = new SessionManifestService(database);
+  manifestService = new SessionManifestService(database, () => ({ livestream: false, recording: false }));
   service = new LowerThirdService(dao, database, manifestService);
   sendToOverlay = vi.fn<(event: string, data?: unknown) => void>();
   service.setSendToOverlay(sendToOverlay);
