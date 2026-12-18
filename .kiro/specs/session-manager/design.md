@@ -9,17 +9,18 @@ The design goal is **no change to how the existing widgets work**. They keep edi
 ### What This Release Adds
 
 - `SessionManagerService` (backend) and `SessionManagerModule` (socket).
-- Small changes to existing services: `SessionManifestService.replace()`, `LowerThirdService.replaceVolunteerItems()` and `countResolvableTemplates()` (plus `runBatched()`, and a fix to the `requestMeasurement` timeout), so two write methods and one read method drive the Session Manager.
+- Small changes to existing services: `SessionManifestService.replace()`, `LowerThirdService.replaceVolunteerItems()`, `countResolvableTemplates()` and `runBatched()`, and a fix to the `requestMeasurement` timeout. That is two write methods, one read method and one batching helper.
+- One shared live-protection rule, `computeLiveActivity` in `packages/shared`, used by Reset PTZ, Clear All and the Session Manager on both backend and frontend (D11).
 - Shared types, constants, socket events, widget registry entry.
 - `SessionManagerWidget` and a Zustand slice (frontend).
-- An accessibility fix in the shared `SwipeableRow` (focus reveals actions, drag guard), which moves from `components/lower-thirds/` to `components/` because it is no longer Lower Thirds only.
+- An accessibility fix in the shared `SwipeableRow` (focus reveals actions, drag guard), which moves from `components/lower-thirds/` to `components/` because Lower Thirds and Session Manager both use it.
 
 ### What It Does Not Change
 
 - No REST routes, no database tables, no migrations.
 - Audio is not part of a session. Mixer state and board presets are untouched by loading, creating or deleting sessions.
 - No dashboards are modified. An admin adds the widget through the grid editor.
-- `SessionManifestService.clear()` and the empty-patch socket behavior stay as they are.
+- `SessionManifestService.clear()` and the empty-patch socket behavior stay as they are, except that `clear()` asks the shared live rule instead of its own cached OBS flags (D11).
 
 ---
 
@@ -32,7 +33,7 @@ The design goal is **no change to how the existing widgets work**. They keep edi
 | **A. Snapshot (chosen).** Live services stay authoritative; Session Manager copies their state on events. | No change to existing emit paths or widgets. Fully reversible. | Two copies exist (working copy and stored session). A missed event would drift.   |
 | B. Refactor the manifest and library services to read and write the selected session.                     | One copy only.                                                 | Touches every mutation path in two large services, plus tests. High blast radius. |
 
-Chosen: A. Drift is prevented because each snapshot is a **whole-state replacement**, not a patch: the stored manifest is overwritten with the payload of the latest `BUS_SESSION_MANIFEST_UPDATED`, and the stored items are overwritten with the volunteer subset of the latest `BUS_LOWER_THIRD_STATE_CHANGED`. A missed event heals on the next one. A test asserts the stored session equals the working copy after every kind of mutation (Task 12).
+Chosen: A. Drift is prevented because each snapshot is a **whole-state replacement**, not a patch: the stored manifest is overwritten with the payload of the latest `BUS_SESSION_MANIFEST_UPDATED`, and the stored items are overwritten with the volunteer subset of the latest `BUS_LOWER_THIRD_STATE_CHANGED`. A missed event heals on the next one. A test asserts the stored session equals the working copy after every kind of mutation (Task 14).
 
 The event bus is a Node `EventEmitter`, so `emit` runs listeners synchronously. The load sequence relies on that (see D3).
 
@@ -55,12 +56,14 @@ SessionManagerService._applySession(target):
     this.selectedId = target.id                                  // commit ONLY after every step succeeded
   catch error:
     log ERROR; restore `previous` the same way (still guarded); keep the old selection; return failure
+    if the restore also throws: log ERROR again; copy the live manifest and volunteer items into the
+      still-selected session, so the stored session matches what every client sees (Req 3.10)
   finally:
     this._applying = false
   this._emitState()
 ```
 
-The snapshot handlers return immediately while `_applying` is true. Without the guard, the intermediate state (new manifest, old items) would be written into the newly selected session and corrupt it. Because emit is synchronous, the flag is reliable without any locking. If the bus ever becomes asynchronous, this breaks, and the unit test in Task 9 ("no corruption during load") is the tripwire. `replace()` and template recompute query SQLite (templates, KJV verse text), so they can throw. Committing the selection last, with a rollback, means a throw can never leave the selection pointing at a half-loaded session. Task 9 tests a `replace` that throws. `runBatched` defers `LowerThirdService.emitState()` until the callback ends, so clients receive one library update per load instead of three (the manifest still broadcasts separately, so a client can briefly show the new manifest beside the old library for milliseconds, which is accepted).
+The snapshot handlers return immediately while `_applying` is true. Without the guard, the intermediate state (new manifest, old items) would be written into the newly selected session and corrupt it. Because emit is synchronous, the flag is reliable without any locking. If the bus ever becomes asynchronous, this breaks, and the unit test in Task 11 ("no corruption during load") is the tripwire. `replace()` and template recompute query SQLite (templates, KJV verse text), so they can throw. Committing the selection last, with a rollback, means a throw can never leave the selection pointing at a half-loaded session. Task 11 tests a `replace` that throws. `runBatched` defers `LowerThirdService.emitState()` until the callback ends, so clients receive one library update per load instead of three (the manifest still broadcasts separately, so a client can briefly show the new manifest beside the old library for milliseconds, which is accepted).
 
 ### D4. Live lock is enforced server-side, and the UI uses `aria-disabled`
 
@@ -72,21 +75,52 @@ The selected session's full data already reaches clients through the existing ma
 
 ### D6. Fix `SwipeableRow` keyboard access once, in the shared component
 
-Lower Thirds is swipe-only today. Its spec explicitly accepted that for Force Clear. The Session Manager cannot accept it for Delete (WCAG 2.1.1 and 2.5.1). Options were: (a) fork a keyboard-friendly row for sessions; (b) add an opt-in prop; (c) fix `SwipeableRow` for all callers. Chosen (c) because the change is additive and small (focus reveals, blur or Escape closes, content moves ahead of the action panel in DOM order so Tab reaches the row body first), and Lower Thirds benefits. The CSS already stacks `.swipeable-content` above the absolutely positioned action panel with `z-index: 1`, so reordering the DOM does not change the visuals. Risk: existing Lower Thirds tests may encode DOM order. Task 13 covers it.
+Lower Thirds rows reveal actions by swipe only, which its spec accepts for Force Clear (`lower-thirds` Risk 8). The Session Manager cannot accept it for Delete (WCAG 2.1.1 and 2.5.1). Options were: (a) fork a keyboard-friendly row for sessions; (b) add an opt-in prop; (c) fix `SwipeableRow` for all callers. Chosen (c) because the change is additive and small (focus reveals, blur or Escape closes, content moves ahead of the action panel in DOM order so Tab reaches the row body first), and Lower Thirds benefits. The CSS already stacks `.swipeable-content` above the absolutely positioned action panel with `z-index: 1`, so reordering the DOM does not change the visuals. Risk: existing Lower Thirds tests may encode DOM order. Task 15 covers it.
 
 ### D7. Fresh sessions are empty
 
 A new session has an empty manifest and carries nothing over from any other session (requirement owner's decision). With more than one existing session, "inherit from the current one" would be arbitrary. A fresh session is the same state as a freshly booted backend, so no new failure mode exists. Template pre-selection in the metadata modal is deliberately left alone: the modal reads the last-used template from per-device `localStorage` (`SessionManifestModal`), so tablets can differ. The owner accepted that a session reset and a server restart look the same in the modal.
 
-### D8. Live signal: OBS streaming/recording plus platform states
+### D8. Live signal: the shared rule (D11), with platforms included
 
-`StreamingPlatformService.startAll()` reads the stream title, sets each platform to `starting`, creates the YouTube and Facebook broadcasts (a network round trip each, retried and slow on a bad day), and only then asks OBS to stream. OBS therefore reports `streaming: true` seconds after the volunteer pressed Start. A session load in that gap would give a broadcast titled for one session and an overlay for another. So Live also includes any platform in `starting`, `streaming` or `recovering`. `idle`, `stopping`, `error` and `no_source` are excluded so a failed start can never keep the lock on. The backend reads `getPlatformStates()` when a command arrives instead of caching events, so a platform removed by a hot reload cannot leave a stale status behind. The frontend uses `platformStates` from its store for appearance only.
+`StreamingPlatformService.startAll()` reads the stream title, sets each platform to `starting`, creates the YouTube and Facebook broadcasts (a network round trip each, retried and slow on a bad day), and only then asks OBS to stream. OBS therefore reports `streaming: true` seconds after the volunteer pressed Start. A session load in that gap would give a broadcast titled for one session and an overlay for another. So Live includes every platform status except `idle` and `error`. `stopping` and `no_source` are included because a broadcast is still open in both: an unexpected relay drop moves a streaming platform to `no_source` while it waits for OBS, and a load in that window would swap the data of a broadcast that is about to resume. Both have a way out (Stop works on both), so neither can leave the lock stuck. This matches what Reset PTZ already used.
 
-`ObsState.commandedState` was also considered and rejected: `ObsService.startStream()` sets it together with `streaming`, after OBS returns, so it gives no earlier signal, and it is not cleared when OBS stops outside this app or disconnects, so it could leave the lock on with nothing live. The OBS disconnect gap remains, except that a platform still `streaming` or `recovering` keeps the lock on.
+`ObsState.commandedState` is not used. `ObsService.startStream()` sets it together with `streaming`, after OBS returns, so it gives no earlier signal. Nothing clears it when the stream or recording is stopped inside OBS, or when the app's Stop call throws, so it can hold a lock with nothing live until the backend restarts. The case it was meant to cover, OBS dropping mid-stream, is already covered: the relay drops and the platforms go to `no_source`. A recording-only service unlocks when OBS drops, which is correct because the recording stopped with it.
+
+The backend reads OBS and platform state when a command arrives instead of caching events, so a backend restart during a stream, or a platform removed by a hot reload, cannot leave a stale answer behind.
 
 ### D9. Persistence is a two-way door
 
 Sessions stay in memory (Req 1.1). The summary-only socket contract (D5) means persisting later is a backend change only: store manifest and items per session id and load them at startup. Not done now because the live manifest and library are already in memory, and persisting sessions alone would let them disagree after a restart.
+
+### D10. Other tablets are not notified
+
+Only the tablet that sent a command shows a toast. Other tablets see the session list, the metadata and the lower thirds change, without a message.
+
+Rejected alternative: a toast on every tablet. The existing `NotificationLayer` shows one toast at a time and a new toast closes the visible one, so the sender's tablet would flash one message and replace it with the next. It also has a same-millisecond id collision that can drop a toast (both recorded in `FOLLOWUP.md`). Working around that for one feature was more complexity than the notice was worth. A cross-device notification system for the whole app is a possible future follow-up (`FOLLOWUP.md`); the Session Manager should use it if it is built.
+
+### D11. One live-protection rule for the whole system
+
+Before this spec there were three rules: Reset PTZ (OBS streaming or recording, OBS `commandedState`, or any platform not `idle`/`error`), Clear All (OBS streaming or recording, from a cached flag) and the Session Manager. They locked at different moments for the same reason: something is on air or being recorded.
+
+The rule now lives once, as a pure function in `packages/shared`:
+
+```ts
+export interface LiveActivity {
+  livestream: boolean;
+  recording: boolean;
+}
+
+/** Platform statuses are passed as plain strings so the backend `PlatformStatus` and the frontend `PlatformStreamState` both fit without a shared type move. */
+export function computeLiveActivity(input: { obsStreaming: boolean; obsRecording: boolean; platformStatuses: readonly string[] }): LiveActivity;
+```
+
+- **Backend:** `app.ts` builds `getLiveActivity = () => computeLiveActivity({ obsStreaming: obs.streaming, obsRecording: obs.recording, platformStatuses: [...platformService.getPlatformStates().values()].map((p) => p.status) })` from `obsService.getState()` at call time, and injects it into `CameraService.setLiveActivityGuard` (as `() => live.livestream || live.recording`), `SessionManifestService` (constructor parameter, replacing its cached `BUS_OBS_STATE_CHANGED` flags) and `SessionManagerService`.
+- **Frontend:** `CameraWidget`, `SessionManifestModal` and `SessionManagerWidget` call the same function with `obsState` and `platformStates` from the store. The frontend answer only drives appearance; the backend refuses.
+
+A separate `LiveProtectionService` was considered and rejected: a pure function covers both sides with no new class, and the backend wiring is one closure.
+
+Refusal messages and codes for Reset PTZ and Clear All are unchanged (Req 14.6). Behavior changes are listed in Req 14.7.
 
 ---
 
@@ -98,7 +132,7 @@ Sessions stay in memory (Req 1.1). The summary-only socket contract (D5) means p
   Lower Thirds)                   ▲   ▲                                            ▼
                                   │   │ replace()/replaceVolunteerItems()   SessionManagerService
                                   │   └──────────── load/delete-all/delete ───────── (sessions[], selectedId)
- OBS ──BUS_OBS_STATE_CHANGED─────────────────────────────────────────────────────► (live lock)
+ getLiveActivity() (app.ts → computeLiveActivity, pulled per command) ────────────► (live lock)
  Templates ──BUS_TEMPLATES_CHANGED───────────────────────────────────────────────► (recount)
                                                                                      │ BUS_SESSION_MANAGER_STATE_CHANGED
                                                                                      ▼
@@ -148,7 +182,7 @@ export type SessionManagerOutcome =
 export type SessionManagerResult = { success: true; outcome: SessionManagerOutcome } | { success: false; code: SessionManagerErrorCode };
 ```
 
-`displayName` in outcomes lets the toast say "Loaded Pastor Lee" without the client re-deriving it from a list that may have changed.
+`displayName` in outcomes lets the toast say "Session deleted. Loaded Pastor Lee." without the client re-deriving it from a list that may have changed.
 
 ### Constants — `packages/shared/src/constants/sessionManager.ts` (new)
 
@@ -189,7 +223,7 @@ Sets the manifest wholesale (a copy), recomputes interpolation, emits `BUS_SESSI
 Cancels pending measurement timers for removed items, drops all `source === "volunteer"` library entries, appends copies of the given ones, requests measurement for Scripture items with `pages === null` when the overlay is connected, emits state. Template items are untouched (they follow the manifest), so after a load the library is template items first, then volunteer items in saved order (Req 3.2). It refuses nothing, and assumes the caller already force-cleared. It does not touch `active`.
 
 **`LowerThirdService.countResolvableTemplates(manifest: SessionManifestFields, templates: MetadataTemplateRow[]): number`**
-Counts the templates that would produce a library item for this manifest. It and `buildTemplateItem` share one private predicate (`_templateProducesItem`), so the count and the library cannot disagree. The predicate keeps the existing token checks, trims the speaker and title (matching `computeManifestReady`, so a whitespace-only speaker no longer counts as present), and returns false for a Scripture-type template when the manifest has no scripture (which `buildTemplateItem` already refuses). This tightens `isTemplateResolvable` slightly for whitespace-only values, which the existing manifest-ready logic already treats as empty. It takes the template list as a parameter so `SessionManagerService` reads `MetadataTemplateDao.getLowerThirdTemplates()` once per state build, cached until `BUS_TEMPLATES_CHANGED`. Lower-third state events fire often, and a per-session query (up to 20) on each one would be wasted work.
+Counts the templates that would produce a library item for this manifest. It and `buildTemplateItem` share one private predicate (`_templateProducesItem`), so the count and the library cannot disagree. The predicate keeps the existing token checks, trims the speaker and title (matching `computeManifestReady`, so a whitespace-only speaker no longer counts as present), and returns false for a Scripture-type template when the manifest has no scripture (which `buildTemplateItem` already refuses). This tightens `isTemplateResolvable` for whitespace-only values, which the existing manifest-ready logic already treats as empty. It changes the live library on purpose: a whitespace-only speaker or title stops producing template lower thirds with blank text (Req 2.5). It takes the template list as a parameter so `SessionManagerService` reads `MetadataTemplateDao.getLowerThirdTemplates()` once per state build, cached until `BUS_TEMPLATES_CHANGED`. Lower-third state events fire often, and a per-session query (up to 20) on each one would be wasted work.
 
 **`LowerThirdService.runBatched(callback: () => void): void`**
 Runs the callback with `emitState()` deferred, then emits once if anything asked for an emit. Re-entrant calls join the outer batch. Exceptions still end the batch and emit, so listeners are never left with a stale view.
@@ -197,11 +231,11 @@ Runs the callback with `emitState()` deferred, then emits once if anything asked
 **`LowerThirdService.requestMeasurement` timeout fix**
 The timeout callback shadows `item` (`this.library.find((item) => item.id === item.id)`), so it always tests the first library item. When that item already has pages, the single-page fallback never runs for the item that timed out, and a Scripture lower third can stay unmeasured forever. The fix compares against the requested item's id. Session loading makes this reachable (many measurements at once), and Req 4.6 forbids measurement failures across swaps.
 
-Measurement across swaps: `replaceVolunteerItems` clears timers for removed items and requests measurement for every kept Scripture item whose `pages` is null when the overlay is connected. Template items are measured by the existing `recomputeTemplateItems`. When the overlay is not connected, the existing overlay-connect handler sends all pending measurements. Late results for items no longer in the library hit `reportPages`, which ignores unknown ids.
+Measurement across swaps: `replaceVolunteerItems` clears timers for removed items and requests measurement for every kept Scripture item whose `pages` is null when the overlay is connected. Template items are measured by the existing `recomputeTemplateItems`, which also clears the timers of template items it drops. When the overlay is not connected, the existing overlay-connect handler sends all pending measurements; those items stay "Scripture · Pending" until the overlay answers (Req 4.6). Late results for items no longer in the library hit `reportPages`, which ignores unknown ids, and the timeout callback returns early when its item is gone, so it never logs a false "timed out" warning.
 
 ### `SessionManagerService`
 
-`packages/backend/src/services/sessionManagerService.ts`. Regular class (stateful), constructor-injected: `manifestService`, `lowerThirdService`, `platformService` (for `getPlatformStates()`) and `templateDao` (`MetadataTemplateDao`, for the template list used by counts; `LowerThirdService` keeps its own DAO private, and reaching through it would add a getter for one caller). Subscribes to `BUS_OBS_STATE_CHANGED`, `BUS_SESSION_MANIFEST_UPDATED`, `BUS_LOWER_THIRD_STATE_CHANGED`, `BUS_TEMPLATES_CHANGED`. Has `destroy()` that unsubscribes (needed by the integration harness).
+`packages/backend/src/services/sessionManagerService.ts`. Regular class (stateful), constructor-injected: `manifestService`, `lowerThirdService`, `getLiveActivity` (the shared rule, D11) and `templateDao` (`MetadataTemplateDao`, for the template list used by counts; `LowerThirdService` keeps its own DAO private, and reaching through it would add a getter for one caller). Subscribes to `BUS_SESSION_MANIFEST_UPDATED`, `BUS_LOWER_THIRD_STATE_CHANGED`, `BUS_TEMPLATES_CHANGED`. Has `destroy()` that unsubscribes (needed by the integration harness).
 
 ```ts
 interface StoredSession { id: string; manifest: SessionManifest; items: LowerThirdItem[]; }
@@ -222,7 +256,7 @@ class SessionManagerService {
   _summarize(session: StoredSession): SessionSummary
   _pickNeighbor(removedIndex: number): number
   _applySession(session: StoredSession): void   // D3
-  _onManifestUpdated / _onLowerThirdState / _onTemplatesChanged / _onObsState
+  _onManifestUpdated / _onLowerThirdState / _onTemplatesChanged
 }
 ```
 
@@ -237,7 +271,7 @@ Command rules, in the order they are evaluated:
 
 Live check precedes "nothing to clear" (Req 7.6). `select` and `create` pick the target, call `_applySession(target)`, and only then commit the selection and list change (D3). Already-selected precedes the Live check (Req 3.7).
 
-`_liveBlock()` reads two private booleans maintained from `BUS_OBS_STATE_CHANGED`, exactly as `SessionManifestService` does, plus `platformService.getPlatformStates()` read at call time (D8). A livestream (OBS streaming, or any platform `starting`, `streaming` or `recovering`) wins over recording.
+`_liveBlock()` calls the injected `getLiveActivity()` (D8, D11). A livestream wins over recording.
 
 Snapshot handlers (D1):
 
@@ -290,9 +324,9 @@ All message building lives here so it is unit-testable without rendering:
 
 - `type SessionActionName = "load" | "create" | "delete-all" | "delete-selected"` (the four Blocked Actions of Req 8.3).
 - `formatLowerThirdCount(count): string`
-- `getLiveReason(obsState, platformStates): "livestream" | "recording" | null` (same rule as the backend, for appearance only)
+- `getLiveReason(obsState, platformStates): "livestream" | "recording" | null` (a thin wrapper over the shared `computeLiveActivity`, for appearance only)
 - `getBlockedToastMessage(action: SessionActionName, reason): string`
-- `getLockStatusText(reason): string` (`"Locked while live"` or `"Locked while recording"`)
+- `getLockStatusText(reason): string` (the two Req 8.6 texts)
 - `getResultToastMessage(command, result, context): { message: string; severity: "info" | "warning" | "error" } | null` (maps every outcome and code to its Req text and severity; returns `null` for `already-selected`)
 - `needsDeleteConfirmation(summary): boolean` (= `summary.hasData`)
 - `needsDeleteAllConfirmation(state): boolean` (= any `hasData`)
@@ -312,11 +346,11 @@ Registered in `widgetRenderer.tsx` under `"session-manager"`.
 
 ### Toasts
 
-Uses the existing `addNotification({ id, level: "toast", severity, message })` path (same as `SoundBoardWidget`; `id` is required, built as `session-manager-${Date.now()}`). Severity comes from `getResultToastMessage`: `info` for success, `warning` for Blocked Actions, `error` for generic failures. Only the client that sent the command shows a toast; other clients only see the list update.
+Uses the existing `addNotification({ id, level: "toast", severity, message })` path (same as `SoundBoardWidget`; `id` is required, built as `session-manager-${Date.now()}`). Severity comes from `getResultToastMessage`: `info` for success, `warning` for Blocked Actions, `error` for generic failures. Only the client that sent the command shows a toast; other clients only see the list update (D10).
 
 ### Live state in the widget
 
-`const obsState = useStore((s) => s.obsState); const platformStates = useStore((s) => s.platformStates);` (the OBS slice holds `streaming` and `recording` inside `obsState`). The widget computes `getLiveReason` once per render and passes it to the button and row props. This drives appearance and the status line only; it never prevents a command from being sent.
+`const obsState = useStore((s) => s.obsState); const platformStates = useStore((s) => s.platformStates);` (the OBS slice holds `streaming` and `recording` inside `obsState`; each `platformStates` entry holds its status in `.state`). The widget computes `getLiveReason` once per render and passes it to the button and row props. This drives appearance and the status line only; it never prevents a command from being sent.
 
 ### Handler flow (New, as an example)
 
@@ -351,33 +385,35 @@ Any new props are optional. Existing callers keep working.
 
 ## Feature Lifecycle (AGENTS.md mandatory questions)
 
-| #   | Question                     | Answer                                                                                                                                                                                |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Interaction                  | Touch UI: tap row (load), swipe or focus to reach Delete, Delete All and New buttons, two confirmation modals, toasts.                                                                |
-| 2   | Access                       | Appears on any dashboard where an admin placed the widget. Min 2×3.                                                                                                                   |
-| 3   | Set up for access            | Admin adds "Session Manager" in the grid editor. No credentials, devices, or migration.                                                                                               |
-| 4   | Prerequisites                | Authenticated socket. OBS state in store (for Live). Nothing else; the backend creates the first session itself.                                                                      |
-| 5   | Who manages                  | Volunteers operate it. Admins place it on a dashboard.                                                                                                                                |
-| 6   | First time vs. normal use    | First time: one "New Session" row, selected. Normal: several named rows. No tutorial; row text shows what each is.                                                                    |
-| 7   | Failure                      | Live → toast + greyed buttons. Stale id → "That session no longer exists" + refresh. Disconnect → widget overlay. Backend restart → one empty session. Unknown error → generic toast. |
-| 8   | Where state lives            | Backend memory (sessions, selection). Zustand mirror on each client. Nothing persisted.                                                                                               |
-| 9   | Permissions                  | All authenticated roles.                                                                                                                                                              |
-| 10  | How the user knows it worked | Selected row moves and shows a check; metadata and lower-thirds widgets change; toast text confirms each action.                                                                      |
+| #   | Question                     | Answer                                                                                                                                                                                                    |
+| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Interaction                  | Touch UI: tap row (load), swipe or focus to reach Delete, Delete All and New buttons, two confirmation modals, toasts.                                                                                    |
+| 2   | Access                       | Appears on any dashboard where an admin placed the widget. Min 2×3.                                                                                                                                       |
+| 3   | Set up for access            | Admin adds "Session Manager" in the grid editor. No credentials, devices, or migration.                                                                                                                   |
+| 4   | Prerequisites                | Authenticated socket. OBS state in store (for Live). Nothing else; the backend creates the first session itself.                                                                                          |
+| 5   | Who manages                  | Volunteers operate it. Admins place it on a dashboard.                                                                                                                                                    |
+| 6   | First time vs. normal use    | First time: one "New Session" row, selected. Normal: several named rows. No tutorial; row text shows what each is.                                                                                        |
+| 7   | Failure                      | Live → toast + greyed buttons. Stale id → "That session no longer exists" (the list is already current). Disconnect → widget overlay. Backend restart → one empty session. Unknown error → generic toast. |
+| 8   | Where state lives            | Backend memory (sessions, selection). Zustand mirror on each client. Nothing persisted.                                                                                                                   |
+| 9   | Permissions                  | All authenticated roles.                                                                                                                                                                                  |
+| 10  | How the user knows it worked | Selected row moves and shows a check; metadata and lower-thirds widgets change; toast text confirms each action on the tablet that did it.                                                                |
 
 ---
 
 ## Risks and Mitigations
 
-| Risk                                                                                                                        | Mitigation                                                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Volunteer taps a session mid-service and swaps on-screen data (highest-impact failure).                                     | Backend Live lock (Req 8), visible lock text, greyed controls, and force-clear on load so a leftover graphic cannot linger.        |
-| Volunteer taps Delete All by mistake and loses prepared sessions.                                                           | Confirmation modal whenever any data exists, red button apart from New, labeled "Delete all".                                      |
-| Snapshot drift or load corruption (D1, D3).                                                                                 | Whole-state replacement, `_applying` guard, tripwire tests, property test on invariants.                                           |
-| Start-to-OBS-streaming gap (platform broadcasts are created before OBS streams, taking seconds).                            | Live includes platform `starting`/`streaming`/`recovering` (D8). Only a no-platform start and OBS disconnects stay open (Req 8.8). |
-| `SwipeableRow` DOM reorder breaks Lower Thirds tests or layout.                                                             | Task 13 runs the full Lower Thirds suite plus a Playwright check; fallback is the opt-in prop (option b in D6).                    |
-| Backend restart wipes prepared sessions.                                                                                    | Accepted and documented (Req 13.1, D9). Easy to extend with persistence later.                                                     |
-| Date token: `{Date}` is evaluated when text is generated, so a session prepared for another day shows the day it is loaded. | Accepted. Sessions are short-lived.                                                                                                |
-| Toasts may not be announced to screen readers.                                                                              | Task 18 verifies the notification layer's live region and adds one if missing.                                                     |
+| Risk                                                                                                                    | Mitigation                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Volunteer taps a session mid-service and swaps on-screen data (highest-impact failure).                                 | Backend Live lock (Req 8), visible lock text, greyed controls, and force-clear on load so a leftover graphic cannot linger.                                                                                        |
+| Volunteer taps Delete All by mistake and loses prepared sessions.                                                       | Confirmation modal whenever any data exists, red button apart from New, labeled "Delete all".                                                                                                                      |
+| Snapshot drift or load corruption (D1, D3).                                                                             | Whole-state replacement, `_applying` guard, tripwire tests, property test on invariants.                                                                                                                           |
+| Start-to-OBS-streaming gap (platform broadcasts are created before OBS streams, taking seconds).                        | Live includes every platform status except `idle`/`error` (D8). Only a no-platform start and a recording-only OBS drop stay open (Req 8.8).                                                                        |
+| Reset PTZ, Clear All and Session Manager lock at different moments.                                                     | One shared rule, `computeLiveActivity`, on backend and frontend (D11, Req 14).                                                                                                                                     |
+| A bus handler or load step throws and breaks Lower Thirds on air or corrupts a session.                                 | Handlers catch and log; load is apply-then-commit with rollback, and a failed rollback re-syncs the selected session (D3, Req 3.10, 11.9).                                                                         |
+| `SwipeableRow` DOM reorder breaks Lower Thirds tests or layout.                                                         | Task 15 runs the full Lower Thirds suite plus a Playwright check; fallback is the opt-in prop (option b in D6).                                                                                                    |
+| Backend restart wipes prepared sessions.                                                                                | Accepted and documented (Req 13.1, D9). Easy to extend with persistence later.                                                                                                                                     |
+| Date token: `{Date}` is computed each time a session loads, so a session always shows the date of the day it is loaded. | By design: the title should match the day it goes live. Separate known issue: the date uses the UTC day, which can read as tomorrow on an evening service in a US time zone. To be fixed later, outside this spec. |
+| Toasts may not be announced to screen readers.                                                                          | Task 20 verifies the notification layer's live region and adds one if missing.                                                                                                                                     |
 
 ---
 
@@ -392,9 +428,7 @@ Any new props are optional. Existing callers keep working.
 - **Library order**: after a load, template items come first, then volunteer items in saved order (Req 3.2).
 - **Click guard**: a pointer swipe on a row does not select it; a plain tap, including one that drifts 4 to 8 px, does; keyboard Enter/Space after a swipe does; a tap while a panel is open only closes it.
 - **Measurement**: a Scripture item keeps or regains its page breakdown across load, swap and swap-back, including a timeout when another library item already has pages, and a late result for a removed item is ignored.
-- **Failure safety**: a throwing `replace` leaves the previous session selected and unchanged; a throwing bus handler does not break Lower Thirds.
-- **Live signal**: platform `starting`/`streaming`/`recovering` blocks commands; `idle`/`stopping`/`error`/`no_source` do not; a removed platform does not leave the lock on.
-- **Playwright e2e** (`session-manager-flow.spec.ts`): create, load, delete with confirm, delete all with confirm, nothing to clear, Live lock. Payload factory `fixtures/payloads/sessionManager.ts`, routes `support/routes/sessionManager.ts`.
+- **Failure safety**: a throwing `replace` leaves the previous session selected and unchanged; a restore that also throws re-syncs the selected session from the live services; a throwing bus handler does not break Lower Thirds.
+- **Live signal** (`computeLiveActivity`, shared): every platform status except `idle`/`error` sets `livestream`; OBS streaming sets `livestream`; OBS recording sets `recording`; `commandedState` is ignored. Backend: OBS already streaming before the service is constructed still locks; a removed platform does not leave the lock on. Reset PTZ and Clear All lock and unlock at the same moments as the Session Manager.
+- **Playwright e2e** (`session-manager-flow.spec.ts`): the flows listed in Task 21 (create, load, delete with and without confirm, delete all, nothing to clear, Live lock including a platform-driven lock, keyboard-only delete, 2-column layout, drag guard). Payload factory `fixtures/payloads/sessionManager.ts`, routes `support/routes/sessionManager.ts`.
 - Coverage thresholds in `testing.md` apply (90% lines and statements, 85% branches).
-
-| A bus handler or load step throws and breaks Lower Thirds on air or corrupts a session. | Handlers catch and log; load is apply-then-commit with rollback (D3, Req 3.10, 11.9). |
