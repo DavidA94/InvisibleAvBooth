@@ -14,7 +14,7 @@ import type {
   PageBreakdown,
 } from "@invisible-av-booth/shared";
 import type { ScriptureReference, SessionManifestFields } from "@invisible-av-booth/shared";
-import { formatScripture } from "@invisible-av-booth/shared";
+import { formatLocalDate, formatScripture } from "@invisible-av-booth/shared";
 import { createId } from "@paralleldrive/cuid2";
 
 type Result<T, E> = { success: true; value: T } | { success: false; error: E };
@@ -549,7 +549,7 @@ export class LowerThirdService {
       text
         .replaceAll("{Speaker}", manifest.speaker ?? "")
         .replaceAll("{Title}", manifest.title ?? "")
-        .replaceAll("{Date}", new Date().toISOString().slice(0, 10))
+        .replaceAll("{Date}", formatLocalDate())
         .replaceAll("{Scripture}", manifest.scripture ? formatScripture(manifest.scripture) : "");
 
     let content: TitleContent | TitleSubtitleContent | ScriptureContent;

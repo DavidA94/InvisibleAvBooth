@@ -83,7 +83,7 @@ export type {
 } from "./types/lowerThirds.js";
 
 // Interpolation
-export { interpolateTemplate, interpolateStreamTitle, formatScripture } from "./interpolation.js";
+export { interpolateTemplate, interpolateStreamTitle, formatScripture, formatLocalDate } from "./interpolation.js";
 export type { ScriptureReference, SessionManifestFields } from "./interpolation.js";
 
 // Scripture lookup

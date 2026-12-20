@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatScripture, interpolateStreamTitle } from "./interpolation";
+import { formatLocalDate, formatScripture, interpolateStreamTitle } from "./interpolation";
 
 describe("formatScripture", () => {
   it("formats a single verse", () => {
@@ -55,7 +55,7 @@ describe("interpolateStreamTitle", () => {
   });
 
   it("interpolates {Date} with today's ISO date", () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = formatLocalDate();
     const result = interpolateStreamTitle({}, "{Date}");
     expect(result).toBe(today);
   });
@@ -74,5 +74,17 @@ describe("interpolateStreamTitle", () => {
   it("replaces multiple occurrences of the same token", () => {
     const result = interpolateStreamTitle({ speaker: "Jane" }, "{Speaker} and {Speaker}");
     expect(result).toBe("Jane and Jane");
+  });
+});
+
+describe("formatLocalDate", () => {
+  it("uses the local calendar day, not the UTC day", () => {
+    // Constructed from local components, so the local day is 2025-03-09 whatever the host time zone is.
+    // In a US zone this instant is already the 10th in UTC, which is the bug this guards against.
+    expect(formatLocalDate(new Date(2025, 2, 9, 23, 30))).toBe("2025-03-09");
+  });
+
+  it("zero-pads month and day", () => {
+    expect(formatLocalDate(new Date(2025, 0, 5, 12, 0))).toBe("2025-01-05");
   });
 });

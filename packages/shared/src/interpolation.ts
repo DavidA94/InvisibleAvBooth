@@ -28,12 +28,26 @@ export function formatScripture(ref: ScriptureReference): string {
 }
 
 /**
+ * Today's date as YYYY-MM-DD in the local time zone of the machine running the code.
+ *
+ * Why not `toISOString().slice(0, 10)`: that is the UTC date, so an evening service in a US
+ * time zone would show tomorrow's date in titles and lower thirds. Both the backend and the
+ * frontend must use this helper so {Date} never differs between them.
+ */
+export function formatLocalDate(date: Date = new Date()): string {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Interpolates a template string with manifest fields.
  * Both frontend and backend call this — single source of truth.
  */
 export function interpolateTemplate(manifest: SessionManifestFields, template?: string, verseTextResolver?: (ref: ScriptureReference) => string): string {
   const t = template?.trim() || DEFAULT_TEMPLATE;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = formatLocalDate();
   const speaker = manifest.speaker?.trim() || "[No Speaker]";
   const title = manifest.title?.trim() || "[No Title]";
   const scripture = manifest.scripture ? formatScripture(manifest.scripture) : "[No Scripture]";

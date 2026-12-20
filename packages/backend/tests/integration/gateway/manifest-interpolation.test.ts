@@ -12,7 +12,7 @@ import { io as ioClient } from "socket.io-client";
 import type { Socket as ClientSocket } from "socket.io-client";
 import { buildTestServer, resetServer, destroyServer, loginAsAdmin } from "../harness.js";
 import type { TestServer } from "../harness.js";
-import { CTS_SESSION_MANIFEST_UPDATE, STC_SESSION_MANIFEST_UPDATED } from "@invisible-av-booth/shared";
+import { CTS_SESSION_MANIFEST_UPDATE, STC_SESSION_MANIFEST_UPDATED, formatLocalDate } from "@invisible-av-booth/shared";
 
 let s: TestServer;
 let token: string;
@@ -402,7 +402,7 @@ describe("Missing/deleted template handling", () => {
     const payload = await received;
 
     // Falls back to default template "{Date} – {Speaker} – {Title}"
-    const today = new Date().toISOString().slice(0, 10);
+    const today = formatLocalDate();
     expect(payload.interpolatedStreamTitle).toContain(today);
     expect(payload.interpolatedStreamTitle).toContain("John");
     expect(payload.interpolatedStreamTitle).toContain("Grace");

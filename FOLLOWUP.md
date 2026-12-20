@@ -127,7 +127,3 @@ Toasts are shown only on the tablet that acted. When one tablet loads a session,
 ### NotificationLayer toast handling
 
 `NotificationLayer.ToastManager` shows one toast at a time and a new toast closes the visible one immediately. Two toasts added close together can present the first one twice (its effect reruns before `onWillPresent` removes it). Several call sites build toast ids from `Date.now()`; two toasts in the same millisecond share an id, and `removeNotification(id)` then removes both, so one is lost. The Session Manager uses a counter for its ids; other call sites (for example sound board presets) still use `Date.now()`.
-
-### `{Date}` token uses the UTC day
-
-`interpolateTemplate` (`packages/shared/src/interpolation.ts`) and `LowerThirdService.buildTemplateItem` compute `{Date}` with `new Date().toISOString().slice(0, 10)`, which is the UTC date. An evening service in a US time zone can show tomorrow's date. Both should use the host's local date.
