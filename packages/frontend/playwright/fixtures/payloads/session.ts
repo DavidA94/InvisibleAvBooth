@@ -24,7 +24,7 @@ export function sessionManifestDefault(overrides?: Partial<SessionManifestPayloa
 export function sessionManifestFilled(overrides?: Partial<SessionManifestPayload>): SessionManifestPayload {
   return {
     manifest: { speaker: "John Smith", title: "Grace", titleTemplateId: "t1" },
-    interpolatedStreamTitle: `${new Date().toISOString().slice(0, 10)} – John Smith – Grace`,
+    interpolatedStreamTitle: "2025-01-05 – John Smith – Grace",
     interpolatedDescription: "",
     manifestReady: true,
     ...overrides,
