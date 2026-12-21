@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
-import { buildTestServer, destroyServer, resetServer, loginAsAdmin } from "../harness.js";
+import { buildTestServer, destroyServer, resetServer, loginAsAdmin, loginAs } from "../harness.js";
 import type { TestServer } from "../harness.js";
 
 describe("Camera Device CRUD", () => {
@@ -141,6 +141,16 @@ describe("Discover Range Endpoint", () => {
   it("returns 401 without auth", async () => {
     const res = await server.agent.get("/api/admin/cameras/discover/pan?ip=10.0.0.1&port=5500");
     expect(res.status).toBe(401);
+  });
+
+  it.each`
+    role
+    ${"AvVolunteer"}
+    ${"AvPowerUser"}
+  `("returns 403 for $role: the sweep moves the camera head, so it is admin only", async ({ role }) => {
+    const cookie = await loginAs(server.agent, server.ctx.authService, `discover-${role}`, "pass", role);
+    const res = await server.agent.get("/api/admin/cameras/discover/pan?ip=127.0.0.1&port=59999").set("Cookie", cookie);
+    expect(res.status).toBe(403);
   });
 
   it("returns 503 when camera cannot connect", async () => {

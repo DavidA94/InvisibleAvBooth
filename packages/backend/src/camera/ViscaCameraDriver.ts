@@ -54,7 +54,7 @@ export class ViscaCameraDriver {
   private connected = false;
   private responseBuffer = Buffer.alloc(0);
   private pendingResolve: ((data: Buffer) => void) | null = null;
-  private commandQueue: Array<{ cmd: Buffer; resolve: (data: Buffer) => void; reject: (err: Error) => void; tag?: string; timeoutMs: number }> = [];
+  private commandQueue: Array<{ cmd: Buffer; resolve: (data: Buffer) => void; reject: (error: Error) => void; tag?: string; timeoutMs: number }> = [];
 
   /** Callback invoked when the VISCA TCP socket disconnects unexpectedly.
    *  Registered by CameraService for sub-second disconnect detection. */

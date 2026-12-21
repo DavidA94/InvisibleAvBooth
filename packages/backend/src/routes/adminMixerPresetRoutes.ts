@@ -1,10 +1,9 @@
 // Admin mixer preset routes (Req 10.8).
 //
 // Mirrors adminPresetRoutes (cameras): a router mounted at
-// /api/admin/mixers/:mixerId/presets for preset CRUD + reorder. The
-// capture-preset endpoint is registered inline on the /api/admin/mixers mount
-// (see app.ts), like the camera `discover` endpoint, so the literal segment
-// does not collide with :mixerId.
+// /api/admin/mixers/:mixerId/presets for preset CRUD + reorder. Probe,
+// capture-preset and apply live in adminMixerRoutes.ts, which app.ts mounts
+// first so their literal segments do not collide with these routes.
 //
 // Presets are ADMIN-only. A preset is an open OSC address→value map stored as
 // JSON in `mixer_presets.payload` (Req 10.2), so future parameters need no

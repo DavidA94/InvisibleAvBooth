@@ -47,11 +47,12 @@ import { createAdminTemplateRouter } from "./routes/adminTemplateRoutes.js";
 import { createTemplateRouter } from "./routes/templateRoutes.js";
 import { createPresetRouter } from "./routes/adminPresetRoutes.js";
 import { createMixerPresetRouter } from "./routes/adminMixerPresetRoutes.js";
-import { probeMixer } from "./mixer/osc/mixerProbe.js";
+import { createAdminMixerRouter } from "./routes/adminMixerRoutes.js";
+import { createCameraDiscoveryRouter } from "./routes/adminCameraDiscoveryRoutes.js";
 import { MetadataTemplateDao } from "./dao/metadataTemplateDao.js";
 import { createPlatformRouter, cleanupStaleOAuthStates } from "./routes/platformRoutes.js";
 import { createOverlayLogRouter } from "./routes/overlayLogRoutes.js";
-import { authenticate, requirePasswordChanged, requireRole } from "./middleware/auth.js";
+import { authenticate, requirePasswordChanged } from "./middleware/auth.js";
 import { computeLiveActivity, isLiveActivity } from "@invisible-av-booth/shared";
 import type { LiveActivity } from "@invisible-av-booth/shared";
 
@@ -176,73 +177,13 @@ export function buildApp(deps: AppDependencies): AppContext {
   // Preset routes need cameraService for position capture
   app.use("/api/admin/cameras/:cameraId/presets", mustBeAuthenticated, mustHaveChangedPassword, createPresetRouter(database, authService, cameraService));
 
-  // Discover endpoint — ad-hoc VISCA connection for range discovery
-  app.get("/api/admin/cameras/discover/:axis", mustBeAuthenticated, mustHaveChangedPassword, async (req, res) => {
-    const axis = req.params.axis as string;
-    const ip = req.query.ip as string | undefined;
-    const port = req.query.port as string | undefined;
-    if (!["pan", "tilt", "zoom", "focus"].includes(axis)) {
-      res.status(400).json({ error: "Invalid axis. Must be pan, tilt, zoom, or focus." });
-      return;
-    }
-    if (!ip || !port) {
-      res.status(400).json({ error: "Query params ip and port are required." });
-      return;
-    }
-    const result = await cameraService.discoverRange(ip, Number(port), axis as "pan" | "tilt" | "zoom" | "focus");
-    if (!result.success) {
-      res.status(result.status ?? 500).json({ error: result.error });
-      return;
-    }
-    res.json(result.value);
-  });
+  // Camera range discovery (ad-hoc VISCA connection from the admin device form).
+  app.use("/api/admin/cameras/discover", mustBeAuthenticated, mustHaveChangedPassword, createCameraDiscoveryRouter(authService, cameraService));
 
   // ── Mixer (Sound Board) admin routes ────────────────────────────────────────
-  //
-  // Probe is an inline route on the /api/admin/mixers mount (mirrors camera
-  // `discover`), registered before the :mixerId preset router so the literal
-  // `probe` segment is never captured as a :mixerId.
-  const mixerAdminOnly = requireRole(authService, "ADMIN");
-  app.post("/api/admin/mixers/probe", mustBeAuthenticated, mustHaveChangedPassword, mixerAdminOnly, async (req, res) => {
-    const { host, port } = req.body as { host?: string; port?: number };
-    // eslint-disable-next-line eqeqeq -- catch null/undefined but not 0
-    if (!host || port == null) {
-      res.status(400).json({ error: "host and port are required" });
-      return;
-    }
-    const result = await probeMixer(host, Number(port));
-    res.json(result);
-  });
-
-  // Capture the current board → MixerPresetPayload (ADMIN-only). Inline on the
-  // /api/admin/mixers mount, registered before the :mixerId preset router.
-  app.post("/api/admin/mixers/:mixerId/capture-preset", mustBeAuthenticated, mustHaveChangedPassword, mixerAdminOnly, async (req, res) => {
-    const mixerId = req.params["mixerId"] as string;
-    try {
-      const payload = await mixerService.capturePreset(mixerId);
-      res.json({ ok: true, payload });
-    } catch (error) {
-      res.status(409).json({ ok: false, error: (error as Error).message });
-    }
-  });
-
-  // Apply a stored preset to the live board (ADMIN-only). Lets an admin LOAD a
-  // preset as the starting point for editing (Req: "Load" button) rather than
-  // dialing the board in from scratch. Reuses MixerService.activatePreset (the
-  // same path the volunteer preset buttons use), so there is one applypreset
-  // code path. Registered inline before the :mixerId preset router, like
-  // capture-preset, so the literal segment does not collide with :presetId CRUD.
-  app.post("/api/admin/mixers/:mixerId/presets/:presetId/apply", mustBeAuthenticated, mustHaveChangedPassword, mixerAdminOnly, async (req, res) => {
-    const mixerId = req.params["mixerId"] as string;
-    const presetId = req.params["presetId"] as string;
-    const result = await mixerService.activatePreset(mixerId, presetId);
-    if (result.ok) {
-      res.json({ ok: true });
-    } else {
-      res.status(409).json({ ok: false, error: result.error });
-    }
-  });
-
+  // Order matters: probe / capture-preset / apply must be mounted before the preset CRUD router so their
+  // literal segments are not captured as :mixerId or swallowed by the CRUD routes (see adminMixerRoutes.ts).
+  app.use("/api/admin/mixers", mustBeAuthenticated, mustHaveChangedPassword, createAdminMixerRouter(authService, mixerService));
   app.use("/api/admin/mixers/:mixerId/presets", mustBeAuthenticated, mustHaveChangedPassword, createMixerPresetRouter(database, authService));
 
   const gateway = new SocketGateway(httpServer, authService, [

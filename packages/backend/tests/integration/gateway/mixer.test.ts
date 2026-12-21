@@ -237,6 +237,27 @@ describe("emitInitialState & presets", () => {
     expect(res.body.ok).toBe(false);
   });
 
+  it("admin capture-preset returns the live board as a preset payload", async () => {
+    const mixerId = await createMixer();
+    const res = await s.agent.post(`/api/admin/mixers/${mixerId}/capture-preset`).set("Cookie", adminCookie);
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.payload).toBe("object");
+  });
+
+  it("admin capture-preset returns 409 for an unknown mixer", async () => {
+    const res = await s.agent.post("/api/admin/mixers/no-such-mixer/capture-preset").set("Cookie", adminCookie);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ ok: false, error: "Mixer not found" });
+  });
+
+  it("non-admin cannot capture a preset (403)", async () => {
+    const mixerId = await createMixer();
+    const volCookie = await loginAs(s.agent, s.ctx.authService, "volcapture", "pass", "AvVolunteer");
+    const res = await s.agent.post(`/api/admin/mixers/${mixerId}/capture-preset`).set("Cookie", volCookie);
+    expect(res.status).toBe(403);
+  });
+
   it("non-admin cannot apply a preset (403)", async () => {
     const mixerId = await createMixer();
     const presetRes = await s.agent.post(`/api/admin/mixers/${mixerId}/presets`).set("Cookie", adminCookie).send({ name: "P", payload: {} });
