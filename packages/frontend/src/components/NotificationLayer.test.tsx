@@ -64,6 +64,49 @@ describe("NotificationLayer - Banner", () => {
     expect(screen.getByTestId(TEST_ID_NOTIFICATION_BANNER)).toHaveTextContent("Error 2");
   });
 
+  it("paging back from the first banner wraps to the last instead of hiding the banner", async () => {
+    const user = userEvent.setup();
+    useStore.getState().addNotification({ id: "b1", level: "banner", severity: "error", message: "Error 1" });
+    useStore.getState().addNotification({ id: "b2", level: "banner", severity: "error", message: "Error 2" });
+    useStore.getState().addNotification({ id: "b3", level: "banner", severity: "error", message: "Error 3" });
+    renderLayer();
+
+    await user.click(screen.getByText("◀"));
+    expect(screen.getByTestId(TEST_ID_NOTIFICATION_BANNER)).toHaveTextContent("Error 3");
+    expect(screen.getByTestId(TEST_ID_BANNER_COUNTER)).toHaveTextContent("3 of 3");
+
+    // Keep going back past the start more than once: every page must still show a banner.
+    for (const expected of ["Error 2", "Error 1", "Error 3", "Error 2"]) {
+      await user.click(screen.getByText("◀"));
+      expect(screen.getByTestId(TEST_ID_NOTIFICATION_BANNER)).toHaveTextContent(expected);
+    }
+  });
+
+  it("paging forward past the last banner wraps to the first", async () => {
+    const user = userEvent.setup();
+    useStore.getState().addNotification({ id: "b1", level: "banner", severity: "error", message: "Error 1" });
+    useStore.getState().addNotification({ id: "b2", level: "banner", severity: "error", message: "Error 2" });
+    renderLayer();
+
+    await user.click(screen.getByText("▶"));
+    await user.click(screen.getByText("▶"));
+    expect(screen.getByTestId(TEST_ID_NOTIFICATION_BANNER)).toHaveTextContent("Error 1");
+    expect(screen.getByTestId(TEST_ID_BANNER_COUNTER)).toHaveTextContent("1 of 2");
+  });
+
+  it("dismissing the banner shown after paging back shows the remaining one", async () => {
+    const user = userEvent.setup();
+    useStore.getState().addNotification({ id: "b1", level: "banner", severity: "error", message: "Error 1" });
+    useStore.getState().addNotification({ id: "b2", level: "banner", severity: "error", message: "Error 2" });
+    renderLayer();
+
+    await user.click(screen.getByText("◀"));
+    await user.click(screen.getByTestId(TEST_ID_BANNER_DISMISS));
+
+    expect(useStore.getState().notifications.map((n) => n.id)).toEqual(["b1"]);
+    expect(screen.getByTestId(TEST_ID_NOTIFICATION_BANNER)).toHaveTextContent("Error 1");
+  });
+
   it("banner dismiss removes notification", async () => {
     const user = userEvent.setup();
     useStore.getState().addNotification({ id: "b1", level: "banner", severity: "error", message: "Error 1" });

@@ -67,10 +67,22 @@ function ToastManager(): ReactNode {
 
 // ── Banner ────────────────────────────────────────────────────────────────────
 
+/**
+ * Maps any page index onto 0..length-1, wrapping in both directions.
+ *
+ * Why not plain `index % length`: in JavaScript `-1 % 3` is `-1`, so pressing ◀ on the first banner selected
+ * `banners[-1]` (undefined) and the banner vanished while errors were still active. A hidden error banner is
+ * a silent failure, the one thing this layer exists to prevent.
+ */
+function wrapIndex(index: number, length: number): number {
+  return ((index % length) + length) % length;
+}
+
 function BannerManager(): ReactNode {
   const banners = useStore(useShallow((s) => s.notifications.filter((n) => n.level === "banner")));
   const [index, setIndex] = useState(0);
-  const current = banners[index % banners.length];
+  const position = banners.length > 0 ? wrapIndex(index, banners.length) : 0;
+  const current = banners[position];
 
   const handleDismiss = useCallback(() => {
     if (current) useStore.getState().removeNotification(current.id);
@@ -86,7 +98,7 @@ function BannerManager(): ReactNode {
       <span>{current.message}</span>
       {banners.length > 1 && (
         <span data-testid={TEST_ID_BANNER_COUNTER} className="text-caption">
-          {(index % banners.length) + 1} of {banners.length}
+          {position + 1} of {banners.length}
           <button onClick={() => setIndex((i) => i - 1)} className="button-unstyled margin-left-tight">
             ◀
           </button>
