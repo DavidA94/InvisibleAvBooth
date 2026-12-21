@@ -64,12 +64,19 @@ describe("FacebookClient", () => {
       expect(body).toContain("EVERYONE");
     });
 
-    it("uses SELF as default privacy for user targetType", async () => {
+    it("refuses to guess a privacy for a user profile", async () => {
+      await expect(makeClient({ metadata: { targetType: "user", userId: "me" } }).createBroadcast("T", "D")).rejects.toMatchObject({
+        code: "BROADCAST_CREATE_FAILED",
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("sends no privacy for a Page, which is always public", async () => {
       mockFetch.mockResolvedValue(mockResponse({ id: "v-1", stream_url: "rtmp://fb.example.com/rtmp/key" }));
 
-      await makeClient({ metadata: { targetType: "user", userId: "me" } }).createBroadcast("T", "D");
+      await makeClient().createBroadcast("T", "D");
       const body = mockFetch.mock.calls[0]![1]!.body as string;
-      expect(body).toContain("SELF");
+      expect(body).not.toContain("privacy");
     });
 
     it("throws TOKEN_EXPIRED on error code 190", async () => {

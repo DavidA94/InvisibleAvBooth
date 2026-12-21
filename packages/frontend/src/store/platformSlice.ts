@@ -24,6 +24,9 @@ export interface PlatformHealthSummary {
   platformType: string;
   label: string;
   healthy: boolean;
+  /** True when a start must include a privacy for this platform (YouTube, Facebook profiles). */
+  privacyRequired?: boolean;
+  /** While live: the privacy on air. Otherwise: the dropdown prefill (admin default). */
   privacy?: string;
 }
 

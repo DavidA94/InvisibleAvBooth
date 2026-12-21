@@ -17,7 +17,8 @@ function makeMockPlatformService(): StreamingPlatformService {
     stopAll: vi.fn().mockResolvedValue(undefined),
     stopPlatform: vi.fn().mockResolvedValue(undefined),
     getPlatformStates: vi.fn().mockReturnValue(new Map([["youtube", { status: "idle" }]])),
-    getPlatformHealth: vi.fn().mockReturnValue([{ platformType: "youtube", label: "YouTube", healthy: true }]),
+    getPlatformHealth: vi.fn().mockReturnValue([{ platformType: "youtube", label: "YouTube", healthy: true, privacyRequired: true, privacy: "unlisted" }]),
+    getDefaultPrivacy: vi.fn().mockReturnValue("unlisted"),
     validateTokensOnStartup: vi.fn().mockResolvedValue(undefined),
     destroy: vi.fn(),
   } as unknown as StreamingPlatformService;
@@ -90,8 +91,74 @@ describe("registerSocket", () => {
 
     const ack = vi.fn();
     await handler({ type: "startPlatform", platformType: "youtube" }, ack);
-    expect(service.startPlatform).toHaveBeenCalledWith("youtube");
+    expect(service.startPlatform).toHaveBeenCalledWith("youtube", undefined);
     expect(ack).toHaveBeenCalledWith({ success: true });
+  });
+
+  function registerAs(role: JwtPayload["role"]): { service: StreamingPlatformService; send: (command: unknown) => Promise<ReturnType<typeof vi.fn>> } {
+    const service = makeMockPlatformService();
+    const mod = new StreamingPlatformModule(service, makeMockRelayService());
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let handler: any;
+    socketOnMock.mockImplementation((_: string, fn: unknown) => {
+      handler = fn;
+    });
+    mod.registerSocket({ socket: socketMock, jwtPayload: { ...fakeUser, role } } as AuthenticatedSocket);
+    return {
+      service,
+      send: async (command: unknown) => {
+        const ack = vi.fn();
+        await handler(command, ack);
+        return ack;
+      },
+    };
+  }
+
+  it("startAll forwards the chosen privacy to the service", async () => {
+    const { service, send } = registerAs("ADMIN");
+    const ack = await send({ type: "startAll", privacyByPlatform: { youtube: "public" } });
+    expect(service.startAll).toHaveBeenCalledWith({ youtube: "public" });
+    expect(ack).toHaveBeenCalledWith({ success: true });
+  });
+
+  it("startPlatform forwards the chosen privacy to the service", async () => {
+    const { service, send } = registerAs("AvPowerUser");
+    await send({ type: "startPlatform", platformType: "youtube", privacy: "public" });
+    expect(service.startPlatform).toHaveBeenCalledWith("youtube", "public");
+  });
+
+  it.each`
+    command
+    ${{ type: "startAll", privacyByPlatform: { youtube: "public" } }}
+    ${{ type: "startPlatform", platformType: "youtube", privacy: "public" }}
+  `("rejects a volunteer choosing a privacy other than the prefill: $command", async ({ command }) => {
+    const { service, send } = registerAs("AvVolunteer");
+    const ack = await send(command);
+    expect(service.startAll).not.toHaveBeenCalled();
+    expect(service.startPlatform).not.toHaveBeenCalled();
+    expect(ack).toHaveBeenCalledWith({ success: false, error: "Only an admin or power user can change stream privacy" });
+  });
+
+  it.each`
+    command
+    ${{ type: "startAll", privacyByPlatform: { youtube: "unlisted" } }}
+    ${{ type: "startPlatform", platformType: "youtube", privacy: "unlisted" }}
+  `("lets a volunteer start with the prefilled privacy: $command", async ({ command }) => {
+    const { send } = registerAs("AvVolunteer");
+    const ack = await send(command);
+    expect(ack).toHaveBeenCalledWith({ success: true });
+  });
+
+  it.each`
+    privacyByPlatform
+    ${null}
+    ${"public"}
+    ${["public"]}
+  `("rejects malformed privacyByPlatform $privacyByPlatform without starting", async ({ privacyByPlatform }) => {
+    const { service, send } = registerAs("ADMIN");
+    const ack = await send({ type: "startAll", privacyByPlatform });
+    expect(service.startAll).not.toHaveBeenCalled();
+    expect(ack).toHaveBeenCalledWith({ success: false, error: "privacyByPlatform must be an object" });
   });
 
   it("startPlatform without platformType returns error", async () => {

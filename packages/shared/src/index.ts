@@ -86,6 +86,9 @@ export type {
 export { interpolateTemplate, interpolateStreamTitle, formatScripture, formatLocalDate } from "./interpolation.js";
 export type { ScriptureReference, SessionManifestFields } from "./interpolation.js";
 
+// Platform privacy values (shared by the Manage Streams dropdown and backend validation)
+export { PLATFORM_PRIVACY_VALUES, isValidPlatformPrivacy } from "./platformPrivacy.js";
+
 // Scripture lookup
 export { MAX_CHAPTERS, MAX_VERSES, getChaptersForBook, getVerseRange, isChapterValid, isVerseValidForBook, isVerseValidForChapter } from "./scriptureLookup.js";
 

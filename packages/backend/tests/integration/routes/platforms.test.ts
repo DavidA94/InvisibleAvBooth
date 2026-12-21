@@ -342,6 +342,19 @@ describe("PATCH /api/platforms/:platformType/settings", () => {
     expect(res.body.metadata.privacy).toBe("public");
   });
 
+  it("applies the new default to the running streaming service without a restart", async () => {
+    const cookie = await loginAsAdmin(s.agent, s.ctx.authService);
+    await s.agent
+      .put("/api/admin/platforms/youtube")
+      .set("Cookie", cookie)
+      .send({ enabled: true, label: "YT", accessToken: "tok", metadata: { privacy: "unlisted" } });
+    expect(s.ctx.platformService.getPlatformHealth()[0]?.privacy).toBe("unlisted");
+
+    await s.agent.patch("/api/platforms/youtube/settings").set("Cookie", cookie).send({ privacy: "public" });
+
+    expect(s.ctx.platformService.getPlatformHealth()[0]?.privacy).toBe("public");
+  });
+
   it("returns 404 when platform not configured", async () => {
     const cookie = await loginAsAdmin(s.agent, s.ctx.authService);
     const res = await s.agent.patch("/api/platforms/youtube/settings").set("Cookie", cookie).send({ privacy: "public" });

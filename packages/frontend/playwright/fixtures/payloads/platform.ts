@@ -9,7 +9,7 @@ export interface RelayStatePayload {
 }
 
 export interface PlatformReadinessPayload {
-  platforms: Array<{ platformType: string; label: string; healthy: boolean; privacy?: string }>;
+  platforms: Array<{ platformType: string; label: string; healthy: boolean; privacyRequired?: boolean; privacy?: string }>;
 }
 
 export function platformStateIdle(platformType = "youtube"): PlatformStatePayload {
@@ -37,5 +37,5 @@ export function relayStateRunning(): RelayStatePayload {
 }
 
 export function platformReadinessDefault(): PlatformReadinessPayload {
-  return { platforms: [{ platformType: "youtube", label: "YouTube", healthy: true, privacy: "unlisted" }] };
+  return { platforms: [{ platformType: "youtube", label: "YouTube", healthy: true, privacyRequired: true, privacy: "unlisted" }] };
 }

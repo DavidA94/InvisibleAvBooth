@@ -81,6 +81,7 @@ export const TEST_ID_PLATFORM_STOP_ALL = "platform-stop-all";
 export const TEST_ID_PLATFORM_ROW = "platform-row";
 export const TEST_ID_PLATFORM_START_SINGLE = "platform-start-single";
 export const TEST_ID_PLATFORM_STOP_SINGLE = "platform-stop-single";
+export const TEST_ID_PLATFORM_PRIVACY_SELECT = "platform-privacy-select";
 
 // ── Session Manifest Modal ─────────────────────────────────────────────────────
 export const TEST_ID_SESSION_MANIFEST_MODAL = "session-manifest-modal";

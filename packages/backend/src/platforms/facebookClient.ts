@@ -37,9 +37,11 @@ export class FacebookClient implements StreamingPlatformClient {
         status: "LIVE_NOW",
         access_token: this.accessToken,
       };
-      // User profiles require and support privacy; Pages are always public
+      // User profiles require and support privacy; Pages are always public. No default for profiles:
+      // the caller must pass the operator's explicit choice (see YouTubeClient.createBroadcast for why).
       if (this.targetType === "user") {
-        params.privacy = JSON.stringify({ value: privacy ?? "SELF" });
+        if (!privacy) throw new PlatformError("BROADCAST_CREATE_FAILED", "Facebook privacy was not specified");
+        params.privacy = JSON.stringify({ value: privacy });
       }
 
       const requestUrl = `${GRAPH_API_BASE}/${this.targetId}/live_videos`;

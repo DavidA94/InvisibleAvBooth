@@ -99,7 +99,7 @@ describe("Streaming lifecycle via platform commands", () => {
     });
 
     const result = await new Promise<{ success: boolean; error?: string }>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, resolve);
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, resolve);
     });
 
     expect(result.success).toBe(true);
@@ -115,7 +115,7 @@ describe("Streaming lifecycle via platform commands", () => {
 
     // Start first
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     const states: Array<{ state: { status: string } }> = [];
@@ -139,7 +139,7 @@ describe("Streaming lifecycle via platform commands", () => {
     const client = await connectClient();
 
     const result = await new Promise<{ success: boolean }>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube" }, resolve);
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube", privacy: "public" }, resolve);
     });
 
     expect(result.success).toBe(true);
@@ -150,7 +150,7 @@ describe("Streaming lifecycle via platform commands", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube", privacy: "public" }, () => resolve());
     });
 
     const result = await new Promise<{ success: boolean }>((resolve) => {
@@ -173,7 +173,7 @@ describe("Streaming lifecycle via platform commands", () => {
     });
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     expect(states.some((s) => s.state.status === "error")).toBe(true);
@@ -182,7 +182,7 @@ describe("Streaming lifecycle via platform commands", () => {
     // (error → starting is a valid transition). Clean up for next test:
     s.fakePlatformClient.reset();
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube", privacy: "public" }, () => resolve());
     });
     await new Promise<void>((resolve) => {
       client.emit(CTS_PLATFORM_COMMAND, { type: "stopPlatform", platformType: "youtube" }, () => resolve());
@@ -211,7 +211,7 @@ describe("Streaming lifecycle via platform commands", () => {
 
     // Start a long operation — don't await
     const p1 = new Promise<{ success: boolean }>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, resolve);
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, resolve);
     });
 
     // Small delay to ensure first command is processing
@@ -327,7 +327,7 @@ describe("Manifest clear blocked while live", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     const result = await new Promise<{ success: boolean; error?: string }>((resolve) => {
@@ -346,7 +346,7 @@ describe("No source handling", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Verify platform is actually streaming

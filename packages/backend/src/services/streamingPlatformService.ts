@@ -16,6 +16,7 @@ import {
 } from "../eventBus/types.js";
 import { eventBus } from "../eventBus/eventBus.js";
 import { logger } from "../logger.js";
+import { isValidPlatformPrivacy } from "@invisible-av-booth/shared";
 import type { StreamingPlatformClient, BroadcastInfo } from "../platforms/platformClient.js";
 import { YouTubeClient } from "../platforms/youtubeClient.js";
 import { FacebookClient } from "../platforms/facebookClient.js";
@@ -37,6 +38,13 @@ const VALID_TRANSITIONS: Record<PlatformStatus, readonly PlatformStatus[]> = {
   error: ["starting"],
 };
 
+/**
+ * Starting value for the privacy dropdown when an admin has not stored a (valid) default.
+ * Chosen as the safest audience for each platform. Used to PREFILL the dropdown only; it is never
+ * applied to a broadcast. Every start must carry an explicit choice (see _resolvePrivacy).
+ */
+const SAFE_PREFILL_PRIVACY: Readonly<Record<string, string>> = { youtube: "unlisted", facebook: "SELF" };
+
 const STOP_TIMEOUT_MS = 30_000;
 const OBS_START_TIMEOUT_MS = 10_000;
 const HEALTH_POLL_INTERVAL_MS = 20_000;
@@ -50,6 +58,12 @@ export interface PlatformEntry {
   state: PlatformStreamState;
   broadcastId: string | undefined;
   rtmpUrl: string | undefined;
+  /**
+   * Privacy the current broadcast was created with (what the operator chose at start).
+   * Kept so the UI shows what is really on air. Cleared when the platform returns to idle or
+   * errors, so the next stream never inherits it.
+   */
+  broadcastPrivacy: string | undefined;
   healthFailureCount: number;
 }
 
@@ -104,24 +118,43 @@ export class StreamingPlatformService {
   }
 
   getPlatformHealth(): PlatformHealthSummary[] {
-    return [...this.platforms.values()].map((entry) => {
-      const privacy = entry.config.metadata["privacy"];
-      return {
-        platformType: entry.config.platformType,
-        label: entry.config.label,
-        healthy: entry.state.status !== "error",
-        ...(typeof privacy === "string" ? { privacy: privacy as "public" | "unlisted" | "private" } : {}),
-      };
-    });
+    return [...this.platforms.values()].map((entry) => ({
+      platformType: entry.config.platformType,
+      label: entry.config.label,
+      healthy: entry.state.status !== "error",
+      ...this._privacySummary(entry.config, entry.broadcastPrivacy),
+    }));
   }
 
-  async startAll(): Promise<void> {
+  /**
+   * The value the Manage Streams dropdown should be prefilled with for a platform, or undefined if the
+   * platform has no privacy choice. This is the admin's stored default; it is NOT used when starting a stream.
+   */
+  getDefaultPrivacy(platformType: string): string | undefined {
+    for (const entry of this.platforms.values()) {
+      if (entry.config.platformType === platformType) return this._prefillPrivacy(entry.config);
+    }
+    return undefined;
+  }
+
+  /**
+   * @param privacyByPlatform The privacy the operator chose for each platform type that has a privacy
+   *   choice (YouTube, Facebook profiles). Required for those platforms: the stored admin default is never
+   *   used to fill a missing value. Entries for platforms that are not starting are ignored.
+   */
+  async startAll(privacyByPlatform: Record<string, string> = {}): Promise<void> {
     this.assertNotBusy();
     this.operationInProgress = true;
     try {
       const { interpolatedStreamTitle, interpolatedDescription } = this.manifestService.getInterpolated();
       const entries = [...this.platforms.entries()].filter(([, e]) => e.config.enabled && e.state.status === "idle");
       if (entries.length === 0) return;
+
+      // Validate before any state change so a bad or missing value cannot leave some platforms stuck in "starting".
+      const resolvedPrivacy = new Map<string, string | undefined>();
+      for (const [id, entry] of entries) {
+        resolvedPrivacy.set(id, this._resolvePrivacy(entry, privacyByPlatform[entry.config.platformType]));
+      }
 
       for (const [id] of entries) {
         this._transitionPlatform(id, "starting", "Creating broadcast…");
@@ -130,8 +163,9 @@ export class StreamingPlatformService {
       // Steps (a)+(b): create broadcasts in parallel
       const results = await Promise.allSettled(
         entries.map(async ([id, entry]): Promise<{ platformId: string; broadcast: BroadcastInfo }> => {
-          const privacy = typeof entry.config.metadata["privacy"] === "string" ? entry.config.metadata["privacy"] : undefined;
+          const privacy = resolvedPrivacy.get(id);
           const broadcast = await entry.client.createBroadcast(interpolatedStreamTitle, interpolatedDescription, privacy);
+          entry.broadcastPrivacy = privacy;
           return { platformId: id, broadcast };
         }),
       );
@@ -181,11 +215,13 @@ export class StreamingPlatformService {
     }
   }
 
-  async startPlatform(platformType: string): Promise<void> {
+  /** @param privacy The operator's choice for this broadcast. Required when the platform has a privacy choice. */
+  async startPlatform(platformType: string, privacy?: string): Promise<void> {
     this.assertNotBusy();
     this.operationInProgress = true;
     try {
       const [id, entry] = this.findEntryByTypeOrThrow(platformType);
+      const resolvedPrivacy = this._resolvePrivacy(entry, privacy);
 
       // Best-effort cleanup if restarting from error (Property 30)
       if (entry.state.status === "error" && entry.broadcastId) {
@@ -197,8 +233,8 @@ export class StreamingPlatformService {
       const { interpolatedStreamTitle, interpolatedDescription } = this.manifestService.getInterpolated();
 
       try {
-        const privacy = typeof entry.config.metadata["privacy"] === "string" ? entry.config.metadata["privacy"] : undefined;
-        const broadcast = await entry.client.createBroadcast(interpolatedStreamTitle, interpolatedDescription, privacy);
+        const broadcast = await entry.client.createBroadcast(interpolatedStreamTitle, interpolatedDescription, resolvedPrivacy);
+        entry.broadcastPrivacy = resolvedPrivacy;
         entry.broadcastId = broadcast.broadcastId;
         entry.rtmpUrl = broadcast.rtmpUrl;
       } catch (error: unknown) {
@@ -290,12 +326,11 @@ export class StreamingPlatformService {
         });
       }
 
-      const privacy = config.metadata["privacy"];
       summaries.push({
         platformType: config.platformType,
         label: config.label,
         healthy,
-        ...(typeof privacy === "string" ? { privacy: privacy as "public" | "unlisted" | "private" } : {}),
+        ...this._privacySummary(config, undefined),
       });
     }
 
@@ -365,6 +400,50 @@ export class StreamingPlatformService {
     }
   }
 
+  /** Whether the operator must choose a privacy to start this platform. Facebook Pages cannot (always public). */
+  private _requiresPrivacy(config: PlatformConfig): boolean {
+    if (config.platformType === "youtube") return true;
+    return config.platformType === "facebook" && config.metadata["targetType"] === "user";
+  }
+
+  /** Dropdown prefill: the stored admin default if it is valid for the platform, else the safest value. */
+  private _prefillPrivacy(config: PlatformConfig): string | undefined {
+    if (!this._requiresPrivacy(config)) return undefined;
+    const stored = config.metadata["privacy"];
+    if (typeof stored === "string" && isValidPlatformPrivacy(config.platformType, stored)) return stored;
+    return SAFE_PREFILL_PRIVACY[config.platformType];
+  }
+
+  /** Privacy fields of a health summary: what is on air if live, otherwise the dropdown prefill. */
+  private _privacySummary(config: PlatformConfig, broadcastPrivacy: string | undefined): Pick<PlatformHealthSummary, "privacy" | "privacyRequired"> {
+    const privacy = broadcastPrivacy ?? this._prefillPrivacy(config);
+    return { privacyRequired: this._requiresPrivacy(config), ...(privacy !== undefined ? { privacy } : {}) };
+  }
+
+  /**
+   * Validates the operator's privacy choice for a new broadcast and returns it.
+   *
+   * Why there is no fallback to the admin default: the default exists only to prefill the dropdown.
+   * A stream that silently used it is how a volunteer picked "Public" and went live "Unlisted".
+   * So a platform with a privacy choice must receive an explicit, valid value, and a platform
+   * without one (Facebook Pages) must not receive one. Throws before anything starts.
+   */
+  _resolvePrivacy(entry: PlatformEntry, requested: string | undefined): string | undefined {
+    const { platformType, label } = entry.config;
+    if (!this._requiresPrivacy(entry.config)) {
+      if (requested !== undefined) throw new Error(`${label} does not support choosing privacy`);
+      return undefined;
+    }
+    if (requested === undefined || requested === null || requested === "") {
+      throw new Error(`Choose a privacy setting to start ${label}`);
+    }
+    if (!isValidPlatformPrivacy(platformType, requested)) {
+      throw new Error(`Invalid privacy "${String(requested)}" for ${platformType}`);
+    }
+    logger.info(`Starting ${label} with privacy ${requested}`, { context: { platformType, privacy: requested } });
+    return requested;
+  }
+
   // ── State machine ─────────────────────────────────────────────────────────
 
   _transitionPlatform(platformId: string, newStatus: PlatformStatus, statusMessage?: string): void {
@@ -381,6 +460,13 @@ export class StreamingPlatformService {
 
     logger.info(`Platform ${platformId}: ${current} → ${newStatus}`, { context: { platformId, statusMessage } });
     eventBus.emit(BUS_PLATFORM_STATE_CHANGED, { platformId, platformType: entry.config.platformType, state: { ...entry.state } });
+
+    // The override belongs to one stream. Drop it when the stream is over, and tell clients
+    // whenever the privacy that is on air (or no longer on air) changes.
+    if (newStatus === "idle" || newStatus === "error") entry.broadcastPrivacy = undefined;
+    if (newStatus === "idle" || newStatus === "error" || newStatus === "streaming") {
+      eventBus.emit(BUS_PLATFORM_READINESS_CHANGED, { platforms: this.getPlatformHealth() });
+    }
   }
 
   // ── OBS start mutex (Property 22) ─────────────────────────────────────────
@@ -636,6 +722,7 @@ export class StreamingPlatformService {
         state: { status: "idle" },
         broadcastId: undefined,
         rtmpUrl: undefined,
+        broadcastPrivacy: undefined,
         healthFailureCount: 0,
       });
     }

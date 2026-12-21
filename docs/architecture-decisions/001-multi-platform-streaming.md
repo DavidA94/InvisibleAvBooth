@@ -163,3 +163,15 @@ The volunteer experience is unchanged — they see platform checkboxes on the st
 ### Known Limitation: No Automated Content Verification
 
 The system monitors stream health (bitrate, connection quality) via platform APIs but cannot verify that the video content is correct (e.g., not a black screen, not a frozen frame, correct camera angle). Stream health indicators may show "Good" while viewers see nothing useful. Volunteers should visually verify the stream on a phone or second device during the first minute of each broadcast. This is an operational procedure that should be included in volunteer training — it is not something the system can automate.
+
+### Broadcast Privacy Is Chosen at Start, Never Defaulted
+
+**Incident (2026-12-20):** A power user picked "Public" in the Manage Streams dropdown, and the YouTube broadcast was created "Unlisted". The dropdown only changed local React state and never reached the backend. The backend then filled the missing value from the stored admin default without saying so. The YouTube client also had its own `"unlisted"` default.
+
+**Decision:** The stored admin default only prefills the dropdown. Every start command must carry the privacy shown in the row for each platform that has a privacy choice (YouTube and Facebook profiles), even when the operator didn't change it. The backend refuses a start that is missing that value or carries an invalid one, before any platform changes state. It never falls back to the default, and the platform clients have no defaults either. Facebook Pages are always public and take no value; sending one is refused rather than ignored. Volunteers may only send the prefill. The frontend shows any refusal as an error banner.
+
+**Why not keep the fallback:** A fallback means two values can decide the audience: what the screen shows and what the database holds. When they differ, the stream fails silently in the worst way, by being live to the wrong audience. A required value means a missing or wrong value fails loudly before the stream goes live, while someone is still at the booth to fix it.
+
+**Tradeoff:** Clients that don't send a privacy can no longer start YouTube or Facebook-profile streams. The only client is this frontend, which always sends one.
+
+**Verified by:** `tests/integration/gateway/stream-privacy.test.ts` (backend, admin default → readiness → command → platform API) and `playwright/e2e/manage-streams-privacy-flow.spec.ts` (what the tablet sends).

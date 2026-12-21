@@ -10,6 +10,10 @@ import { CTS_PLATFORM_COMMAND, STC_PLATFORM_STATE, STC_PLATFORM_HEALTH, STC_RELA
 interface PlatformCommand {
   type: "startAll" | "startPlatform" | "stopAll" | "stopPlatform";
   platformType?: string;
+  /** startAll: the privacy chosen for each platform type that has a privacy choice. Required for those platforms. */
+  privacyByPlatform?: Record<string, string>;
+  /** startPlatform: the privacy chosen for that platform. Required when the platform has a privacy choice. */
+  privacy?: string;
 }
 
 interface CommandResult {
@@ -36,13 +40,21 @@ export class StreamingPlatformModule implements SocketModule {
     socket.on(CTS_PLATFORM_COMMAND, async (command: PlatformCommand, ack: (result: CommandResult) => void) => {
       logger.info("Platform command received", { userId: jwtPayload.sub, context: { command } });
       try {
+        // Socket payloads are untrusted; a non-object would crash the lookups below.
+        if (
+          command.privacyByPlatform !== undefined &&
+          (typeof command.privacyByPlatform !== "object" || command.privacyByPlatform === null || Array.isArray(command.privacyByPlatform))
+        ) {
+          throw new Error("privacyByPlatform must be an object");
+        }
+        this._assertMayChoosePrivacy(jwtPayload.role, jwtPayload.sub, command);
         switch (command.type) {
           case "startAll":
-            await this.platformService.startAll();
+            await this.platformService.startAll(command.privacyByPlatform);
             break;
           case "startPlatform":
             if (!command.platformType) throw new Error("platformType required");
-            await this.platformService.startPlatform(command.platformType);
+            await this.platformService.startPlatform(command.platformType, command.privacy);
             break;
           case "stopAll":
             await this.platformService.stopAll();
@@ -59,6 +71,28 @@ export class StreamingPlatformModule implements SocketModule {
         ack({ success: false, error: error instanceof Error ? error.message : String(error) });
       }
     });
+  }
+
+  /**
+   * Only ADMIN and AvPowerUser may choose a privacy. A volunteer's client still sends a value (every start
+   * must carry an explicit one), but it must equal what the dropdown was prefilled with, so a volunteer
+   * can never put a stream on air with a different audience than the admin intended.
+   * Enforced here, not only by hiding the dropdown, because the socket accepts any client's payload.
+   */
+  private _assertMayChoosePrivacy(role: string, userId: string, command: PlatformCommand): void {
+    if (role === "ADMIN" || role === "AvPowerUser") return;
+    const choices: Array<[string, unknown]> =
+      command.type === "startAll"
+        ? Object.entries(command.privacyByPlatform ?? {})
+        : command.type === "startPlatform" && command.platformType !== undefined && command.privacy !== undefined
+          ? [[command.platformType, command.privacy]]
+          : [];
+    for (const [platformType, value] of choices) {
+      if (value !== this.platformService.getDefaultPrivacy(platformType)) {
+        logger.warn("Privacy choice rejected: insufficient role", { userId, context: { role, platformType } });
+        throw new Error("Only an admin or power user can change stream privacy");
+      }
+    }
   }
 
   emitInitialState(auth: AuthenticatedSocket): void {

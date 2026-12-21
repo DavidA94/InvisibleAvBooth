@@ -27,7 +27,10 @@ export class YouTubeClient implements StreamingPlatformClient {
     this.youtube = google.youtube({ version: "v3", auth: this.oauth2 });
   }
 
-  async createBroadcast(title: string, description: string, privacy = "unlisted"): Promise<BroadcastInfo> {
+  async createBroadcast(title: string, description: string, privacy?: string): Promise<BroadcastInfo> {
+    // No default on purpose: a silent "unlisted" here is how a broadcast the volunteer chose to make public
+    // went live unlisted. The caller (StreamingPlatformService) must pass the operator's explicit choice.
+    if (!privacy) throw new PlatformError("BROADCAST_CREATE_FAILED", "YouTube privacy was not specified");
     try {
       logger.info("YouTube API: creating broadcast", { context: { title, descriptionLength: description.length, privacy } });
       // Step 1: create the liveBroadcast resource

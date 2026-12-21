@@ -411,7 +411,7 @@ type PlatformErrorCode =
   | "NETWORK_ERROR";
 ```
 
-**YouTube client specifics**: Uses `googleapis` npm package. Creates `liveBroadcast` + `liveStream`, binds them, sets `enableAutoStart: true` and `enableAutoStop: true`. Privacy setting read from `platformMetadata.privacy`. After FFmpeg is spawned, the backend polls `liveBroadcasts.list` for `status.lifeCycleStatus === "live"` before transitioning the platform from "Starting" to "Streaming" — this ensures the volunteer sees "Streaming" only when YouTube has actually gone live to viewers. The platform shows "Waiting for YouTube to go live…" during this window. Facebook goes live immediately when data arrives, so no polling is needed.
+**YouTube client specifics**: Uses `googleapis` npm package. Creates `liveBroadcast` + `liveStream`, binds them, sets `enableAutoStart: true` and `enableAutoStop: true`. Privacy is the value carried by the start command (required; the client throws if it is missing rather than defaulting). After FFmpeg is spawned, the backend polls `liveBroadcasts.list` for `status.lifeCycleStatus === "live"` before transitioning the platform from "Starting" to "Streaming" — this ensures the volunteer sees "Streaming" only when YouTube has actually gone live to viewers. The platform shows "Waiting for YouTube to go live…" during this window. Facebook goes live immediately when data arrives, so no polling is needed.
 
 **`endBroadcast` "already ended" handling**: When stopping a platform, if the YouTube API returns an error indicating the broadcast is already complete/ended (e.g., `enableAutoStop` fired before the explicit API call), the backend treats this as success — logs it as INFO and transitions to Idle without emitting the "Check YouTube manually" warning Banner. The warning is only emitted for unexpected errors (network failure, auth error, etc.).
 
@@ -817,13 +817,13 @@ The frontend sends only the command type and platform ID. The backend reads the 
 
 ```typescript
 type PlatformCommand =
-  | { type: "startAll"; privacyOverrides?: Record<string, "public" | "unlisted" | "private"> }
-  | { type: "startPlatform"; platformId: string; privacyOverride?: "public" | "unlisted" | "private" }
+  | { type: "startAll"; privacyByPlatform?: Record<string, string> } // keyed by platformType
+  | { type: "startPlatform"; platformType: string; privacy?: string }
   | { type: "stopAll" }
   | { type: "stopPlatform"; platformId: string };
 ```
 
-`privacyOverrides` is a map of `platformId` → privacy value, sent only when an ADMIN or AvPowerUser changes the dropdown from the default. If absent or if a platform has no entry, the admin-configured default from `platformMetadata` is used. The backend validates that the requesting user has ADMIN or AvPowerUser role before accepting an override — AvVolunteer commands with overrides are rejected.
+`privacyByPlatform` maps `platformType` → privacy. It is required (validated by `StreamingPlatformService._resolvePrivacy`) for every starting platform with a privacy choice: YouTube and Facebook profiles. Facebook Pages must have no entry (they are always public). Values are validated per platform against `PLATFORM_PRIVACY_VALUES` in `packages/shared`. There is **no fallback to the admin default**: the default only prefills the dropdown. Silently using it is how a volunteer picked "Public" and went live "Unlisted" (2026-12-20). The whole command is refused before any platform changes state. Role: ADMIN and AvPowerUser may send any valid value. An AvVolunteer may only send the prefill (`getDefaultPrivacy`), checked in `StreamingPlatformModule`. The frontend sends the command with an ack and shows a refusal as an error banner.
 
 ### Modified SessionManifestModule
 
@@ -974,8 +974,8 @@ export interface MetadataTemplate {
 
 // New — platform command sent via Socket.io (backend reads its own manifest)
 export type PlatformCommand =
-  | { type: "startAll"; privacyOverrides?: Record<string, "public" | "unlisted" | "private"> }
-  | { type: "startPlatform"; platformId: string; privacyOverride?: "public" | "unlisted" | "private" }
+  | { type: "startAll"; privacyByPlatform?: Record<string, string> } // keyed by platformType
+  | { type: "startPlatform"; platformType: string; privacy?: string }
   | { type: "stopAll" }
   | { type: "stopPlatform"; platformId: string };
 
@@ -984,7 +984,8 @@ export interface PlatformHealthSummary {
   platformType: "youtube" | "facebook";
   label: string;
   healthy: boolean;
-  privacy?: "public" | "unlisted" | "private";
+  privacyRequired: boolean; // YouTube and Facebook profiles: a start must carry a privacy
+  privacy?: string; // while live: the privacy on air; otherwise the dropdown prefill (admin default, or the safest value if none stored). Absent for Facebook Pages.
 }
 ```
 
@@ -1337,7 +1338,7 @@ A full-screen Ionic modal opened from the "Manage Streams" button. Displays per-
 
 Each platform row uses the `platform-row` class and meets WCAG 2.5.5 touch target minimums for the action button (`button-touch-target`).
 
-**YouTube privacy override**: For ADMIN and AvPowerUser users, the YouTube row includes a privacy dropdown (`public` / `unlisted` / `private`) defaulting to the admin-configured value from `platformMetadata.privacy`. The selected value is sent with the start command and used for that broadcast only — it does not persist back to the admin configuration. For AvVolunteer users, the privacy is displayed as read-only text (e.g., "YouTube (Unlisted)"). The Facebook row shows a greyed-out privacy indicator; tapping the wrapping `<div>` (not the disabled element itself) opens an Ionic popover: "Facebook does not support privacy settings for Page live videos."
+**YouTube privacy override**: For ADMIN and AvPowerUser users, the YouTube row includes a privacy dropdown (`public` / `unlisted` / `private`) prefilled from the admin-configured value from `platformMetadata.privacy`. The value shown in the row is always sent with the start command, whether changed or not, and used for that broadcast only. It does not persist back to the admin configuration. The modal clears the choice as soon as the command is sent, so the next stream starts from the prefill again. The dropdown is hidden while a platform is starting or live; the row then shows the privacy the backend reports for the broadcast on air (`PlatformHealthSummary.privacy` is the in-use value while a broadcast exists, the prefill otherwise). See the `PlatformCommand` notes above for validation. For AvVolunteer users, the privacy is displayed as read-only text (e.g., "YouTube (Unlisted)"). The Facebook row shows a greyed-out privacy indicator; tapping the wrapping `<div>` (not the disabled element itself) opens an Ionic popover: "Facebook does not support privacy settings for Page live videos."
 
 **Status display per platform state**:
 

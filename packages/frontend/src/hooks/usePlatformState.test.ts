@@ -18,6 +18,7 @@ beforeEach(() => {
     platformReadiness: [],
   });
   vi.clearAllMocks();
+  mockEmit.mockReset();
 });
 
 describe("usePlatformState", () => {
@@ -99,16 +100,54 @@ describe("usePlatformState", () => {
     result.current.sendCommand(command);
 
     expect(mockEmit).toHaveBeenCalledOnce();
-    expect(mockEmit).toHaveBeenCalledWith(CTS_PLATFORM_COMMAND, command);
+    expect(mockEmit).toHaveBeenCalledWith(CTS_PLATFORM_COMMAND, command, expect.any(Function));
   });
 
   it("sendCommand includes optional fields when provided", () => {
     const { result } = renderHook(() => usePlatformState());
-    const command = { type: "startPlatform" as const, platformType: "youtube", privacyOverride: "public" };
+    const command = { type: "startPlatform" as const, platformType: "youtube", privacy: "public" };
 
     result.current.sendCommand(command);
 
-    expect(mockEmit).toHaveBeenCalledWith(CTS_PLATFORM_COMMAND, command);
+    expect(mockEmit).toHaveBeenCalledWith(CTS_PLATFORM_COMMAND, command, expect.any(Function));
+  });
+
+  it("shows the backend's refusal as an error banner", () => {
+    useStore.setState({ notifications: [] });
+    mockEmit.mockImplementation((_event: string, _command: unknown, ack: (result: { success: boolean; error?: string }) => void) =>
+      ack({ success: false, error: "Choose a privacy setting to start YouTube" }),
+    );
+    const { result } = renderHook(() => usePlatformState());
+
+    result.current.sendCommand({ type: "startAll" });
+
+    expect(useStore.getState().notifications).toEqual([
+      expect.objectContaining({ level: "banner", severity: "error", message: "Choose a privacy setting to start YouTube" }),
+    ]);
+  });
+
+  it.each`
+    ack
+    ${{ success: true }}
+    ${undefined}
+  `("shows nothing when the ack is $ack", ({ ack }) => {
+    useStore.setState({ notifications: [] });
+    mockEmit.mockImplementation((_event: string, _command: unknown, callback: (result: unknown) => void) => callback(ack));
+    const { result } = renderHook(() => usePlatformState());
+
+    result.current.sendCommand({ type: "startAll" });
+
+    expect(useStore.getState().notifications).toEqual([]);
+  });
+
+  it("uses a fallback message when the backend gives none", () => {
+    useStore.setState({ notifications: [] });
+    mockEmit.mockImplementation((_event: string, _command: unknown, callback: (result: unknown) => void) => callback({ success: false }));
+    const { result } = renderHook(() => usePlatformState());
+
+    result.current.sendCommand({ type: "startAll" });
+
+    expect(useStore.getState().notifications[0]?.message).toBe("The stream command failed");
   });
 
   it("reflects platformReadiness from store", () => {

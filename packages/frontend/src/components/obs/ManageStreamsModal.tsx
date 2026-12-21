@@ -14,6 +14,7 @@ import {
   TEST_ID_PLATFORM_ROW,
   TEST_ID_PLATFORM_START_SINGLE,
   TEST_ID_PLATFORM_STOP_SINGLE,
+  TEST_ID_PLATFORM_PRIVACY_SELECT,
 } from "../../constants/testIds";
 import type { PlatformStreamState } from "../../store/platformSlice";
 
@@ -76,12 +77,36 @@ export function ManageStreamsModal({ isOpen, onClose }: ManageStreamsModalProps)
   const platforms = [...platformStates.entries()];
   const empty = platforms.length === 0;
   const [confirmAction, setConfirmAction] = useState<"startAll" | "stopAll" | { type: "start" | "stop"; platformType: string } | null>(null);
+  // Privacy the operator picked in the dropdown for the NEXT start only. Cleared once sent, so the
+  // following stream starts from the prefill again.
   const [privacyOverrides, setPrivacyOverrides] = useState<Record<string, string>>({});
 
-  // Build privacy map from readiness data
+  // From the backend's readiness data: which platforms need a privacy, and the dropdown prefill
+  // (the admin default, or the privacy on air while live).
+  const requiredPrivacy = new Set<string>();
   const privacyMap = new Map<string, string>();
   for (const p of platformReadiness) {
+    if (p.privacyRequired) requiredPrivacy.add(p.platformType);
     if (p.privacy) privacyMap.set(p.platformType, p.privacy);
+  }
+
+  /**
+   * The privacy each start must carry. The backend requires an explicit value for YouTube and Facebook
+   * profiles and never falls back to the admin default, so the value the volunteer sees in the row is
+   * exactly what is sent — including when it is just the untouched prefill.
+   */
+  function chosenPrivacy(platformType: string): string | undefined {
+    if (!requiredPrivacy.has(platformType)) return undefined;
+    return privacyOverrides[platformType] ?? privacyMap.get(platformType);
+  }
+
+  function privacyForStartAll(): Record<string, string> {
+    const result: Record<string, string> = {};
+    for (const [platformType] of platforms) {
+      const privacy = chosenPrivacy(platformType);
+      if (privacy !== undefined) result[platformType] = privacy;
+    }
+    return result;
   }
 
   const platformLabels = platforms.map(([key]) => prettyName(key)).join(" and ");
@@ -133,12 +158,14 @@ export function ManageStreamsModal({ isOpen, onClose }: ManageStreamsModalProps)
             <div className="manage-streams-list">
               {platforms.map(([key, platform]) => {
                 const name = prettyName(key);
-                const privacy = privacyOverrides[key] ?? privacyMap.get(key);
+                const canChoosePrivacy = platform.state === "idle" || platform.state === "error";
+                // Only show a pending override before a start; once live, show what the backend really used.
+                const privacy = (canChoosePrivacy ? privacyOverrides[key] : undefined) ?? privacyMap.get(key);
                 const privacyLabel = privacy
                   ? ` (${privacy === "EVERYONE" ? "Public" : privacy === "ALL_FRIENDS" ? "Friends" : privacy === "SELF" ? "Only Me" : privacy.charAt(0).toUpperCase() + privacy.slice(1)})`
                   : "";
                 const privacyOptions = key === "youtube" ? YT_PRIVACY_OPTIONS : FB_PRIVACY_OPTIONS;
-                const showPrivacyDropdown = canOverridePrivacy && privacy;
+                const showPrivacyDropdown = canOverridePrivacy && privacy && canChoosePrivacy;
                 const showSpinner = SPINNER_STATES.includes(platform.state);
                 const actionable = platform.state === "idle" || platform.state === "error" || platform.state === "streaming";
 
@@ -156,7 +183,7 @@ export function ManageStreamsModal({ isOpen, onClose }: ManageStreamsModalProps)
                       <div className="platform-row-name">
                         {name}
                         {showPrivacyDropdown ? (
-                          <div className="platform-row-privacy-select" onClick={(e) => e.stopPropagation()}>
+                          <div data-testid={TEST_ID_PLATFORM_PRIVACY_SELECT} className="platform-row-privacy-select" onClick={(e) => e.stopPropagation()}>
                             <Select<PrivacyOption>
                               options={privacyOptions}
                               value={privacyOptions.find((o) => o.value === privacy) ?? null}
@@ -216,7 +243,8 @@ export function ManageStreamsModal({ isOpen, onClose }: ManageStreamsModalProps)
         confirmVariant="primary"
         onConfirm={() => {
           setConfirmAction(null);
-          sendCommand({ type: "startAll" });
+          sendCommand({ type: "startAll", privacyByPlatform: privacyForStartAll() });
+          setPrivacyOverrides({});
         }}
         onCancel={() => setConfirmAction(null)}
       />
@@ -246,7 +274,10 @@ export function ManageStreamsModal({ isOpen, onClose }: ManageStreamsModalProps)
         confirmVariant="primary"
         onConfirm={() => {
           if (typeof confirmAction === "object" && confirmAction?.type === "start") {
-            sendCommand({ type: "startPlatform", platformType: confirmAction.platformType });
+            const { platformType } = confirmAction;
+            const privacy = chosenPrivacy(platformType);
+            sendCommand({ type: "startPlatform", platformType, ...(privacy !== undefined ? { privacy } : {}) });
+            setPrivacyOverrides(({ [platformType]: _used, ...rest }) => rest);
           }
           setConfirmAction(null);
         }}

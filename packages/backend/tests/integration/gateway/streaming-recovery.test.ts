@@ -101,7 +101,7 @@ describe("FFmpeg forwarder auto-recovery", () => {
 
     // Start streaming
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Verify streaming
@@ -123,7 +123,7 @@ describe("FFmpeg forwarder auto-recovery", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Make health poll always fail (enough for 3+ retries)
@@ -162,7 +162,7 @@ describe("No source → Recovering flow", () => {
     });
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Simulate OBS disconnecting from relay
@@ -194,7 +194,7 @@ describe("No source → Recovering flow", () => {
     });
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Make health poll fail for recovery
@@ -215,7 +215,7 @@ describe("No source → Recovering flow", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Enter no_source
@@ -255,7 +255,7 @@ describe("OBS not connected rejection", () => {
     });
 
     await new Promise<{ success: boolean; error?: string }>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, resolve);
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, resolve);
     });
 
     // The start creates the broadcast first (succeeds) then fails at OBS step
@@ -273,7 +273,7 @@ describe("OBS stream stopped when all platforms idle", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Verify platform is streaming
@@ -301,7 +301,7 @@ describe("Start from Error state", () => {
 
     // First start → get to streaming, then force to error state with broadcastId.
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Force to error (simulate health poll failure)
@@ -316,7 +316,7 @@ describe("Start from Error state", () => {
 
     // Start again from error state
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startPlatform", platformType: "youtube", privacy: "public" }, () => resolve());
     });
 
     // Should have called endBroadcast (best-effort cleanup) before createBroadcast

@@ -24,6 +24,8 @@ export interface TestServer {
   fakeObs: FakeObs;
   fakeNms: FakeNmsInstance;
   fakePlatformClient: FakePlatformClient;
+  /** Fake for Facebook. Only used once a test creates a Facebook platform config. */
+  fakeFacebookClient: FakePlatformClient;
   fakeMixer: FakeMixerRegistry;
   port: number;
   /** Supertest agent bound to the app */
@@ -61,6 +63,7 @@ export async function buildTestServer(opts?: { seedKjv?: boolean; seedPlatform?:
 
   const fakeObs = createFakeObs();
   const fakePlatformClient = new FakePlatformClient();
+  const fakeFacebookClient = new FakePlatformClient();
   const nmsFactory = createFakeNmsFactory();
   const fakeNms = (nmsFactory as unknown as { instance: FakeNmsInstance }).instance;
 
@@ -72,7 +75,10 @@ export async function buildTestServer(opts?: { seedKjv?: boolean; seedPlatform?:
     nmsFactory,
     spawnFn: fakeSpawn,
     obsClient: fakeObs,
-    platformClients: new Map([["youtube", fakePlatformClient]]),
+    platformClients: new Map([
+      ["youtube", fakePlatformClient],
+      ["facebook", fakeFacebookClient],
+    ]),
     relayPort: 0,
     // eslint-disable-next-line @typescript-eslint/consistent-type-imports
     previewSpawnFn: fakeSpawn as unknown as import("../../src/services/videoPreviewManager.js").SpawnFn,
@@ -89,7 +95,7 @@ export async function buildTestServer(opts?: { seedKjv?: boolean; seedPlatform?:
   // are created on demand via BUS_MIXER_DEVICE_CHANGED when a test creates one).
   await ctx.mixerService.initialize();
 
-  return { ctx, fakeObs, fakeNms, fakePlatformClient, fakeMixer, port, agent: request(ctx.app) };
+  return { ctx, fakeObs, fakeNms, fakePlatformClient, fakeFacebookClient, fakeMixer, port, agent: request(ctx.app) };
 }
 
 export function resetServer(server: TestServer): void {
@@ -101,6 +107,7 @@ export function resetServer(server: TestServer): void {
   // Tests create their own users via loginAs/loginAsAdmin with known passwords.
   // Don't clear eventBus listeners — gateway modules register once at startup.
   server.fakePlatformClient.reset();
+  server.fakeFacebookClient.reset();
   // One empty selected session, with the live manifest and library emptied to match. The old manifestService.clear()
   // kept template selections and never cleared volunteer lower thirds, so state leaked between tests.
   server.ctx.sessionManagerService.reset();

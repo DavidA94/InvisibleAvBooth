@@ -29,7 +29,10 @@ export interface PlatformHealthSummary {
   platformType: "youtube" | "facebook";
   label: string;
   healthy: boolean;
-  privacy?: "public" | "unlisted" | "private";
+  /** True when the operator must choose a privacy to start this platform (YouTube, Facebook profiles). */
+  privacyRequired: boolean;
+  /** What is on air while live; otherwise the dropdown prefill (admin default). Absent when privacyRequired is false. */
+  privacy?: string;
 }
 
 // ── Platform config (decoded from DB row) ────────────────────────────────────

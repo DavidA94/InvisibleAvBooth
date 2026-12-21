@@ -8,6 +8,8 @@ export interface MockSocketHandle {
   sendObsState: (state: ObsStatePayload) => void;
   sendManifest: (payload: SessionManifestPayload) => void;
   sendRaw: (event: string, data: unknown) => void;
+  /** Every cts:platform:command payload the page sent, in order. Lets tests assert what a tap really sends. */
+  platformCommands: unknown[];
 }
 
 export async function routeSocketIo(page: Page, initialObs?: ObsStatePayload, initialManifest?: SessionManifestPayload): Promise<MockSocketHandle> {
@@ -15,6 +17,7 @@ export async function routeSocketIo(page: Page, initialObs?: ObsStatePayload, in
   let currentObsState = initialObs ?? obsStateDefault();
   let currentManifest = initialManifest ?? sessionManifestDefault();
   const connections: WebSocketRoute[] = [];
+  const platformCommands: unknown[] = [];
 
   function broadcast(message: string): void {
     for (const connection of connections) {
@@ -38,6 +41,7 @@ export async function routeSocketIo(page: Page, initialObs?: ObsStatePayload, in
     sendRaw: (event, data) => {
       broadcast(`42["${event}",${JSON.stringify(data)}]`);
     },
+    platformCommands,
   };
 
   await page.routeWebSocket("**/socket.io/*", (ws) => {
@@ -66,6 +70,12 @@ export async function routeSocketIo(page: Page, initialObs?: ObsStatePayload, in
         ws.send(`42["stc:relay:state",${JSON.stringify({ running: false, obsConnected: false })}]`);
         ws.send(`42["stc:platform:readiness",${JSON.stringify({ platforms: [] })}]`);
         return;
+      }
+
+      // Socket.io event packet: "42" + optional ack id + JSON array [eventName, payload]
+      if (text.includes('"cts:platform:command"')) {
+        const packet = JSON.parse(text.replace(/^\d+/, "")) as [string, unknown];
+        platformCommands.push(packet[1]);
       }
 
       // Ack commands with success

@@ -71,7 +71,7 @@ describe("YouTubeClient", () => {
       });
       mockLiveBroadcastsBind.mockResolvedValue({});
 
-      const result = await makeClient().createBroadcast("Sunday Service", "Weekly service");
+      const result = await makeClient().createBroadcast("Sunday Service", "Weekly service", "unlisted");
 
       expect(result).toEqual({
         broadcastId: "broadcast-123",
@@ -100,23 +100,28 @@ describe("YouTubeClient", () => {
       );
     });
 
+    it("refuses to guess a privacy and calls no YouTube API", async () => {
+      await expect(makeClient().createBroadcast("T", "D")).rejects.toMatchObject({ code: "BROADCAST_CREATE_FAILED" });
+      expect(mockLiveBroadcastsInsert).not.toHaveBeenCalled();
+    });
+
     it("throws BROADCAST_CREATE_FAILED when broadcast insert returns no id", async () => {
       mockLiveBroadcastsInsert.mockResolvedValue({ data: {} });
 
-      await expect(makeClient().createBroadcast("T", "D")).rejects.toThrow(PlatformError);
-      await expect(makeClient().createBroadcast("T", "D")).rejects.toMatchObject({ code: "BROADCAST_CREATE_FAILED" });
+      await expect(makeClient().createBroadcast("T", "D", "unlisted")).rejects.toThrow(PlatformError);
+      await expect(makeClient().createBroadcast("T", "D", "unlisted")).rejects.toMatchObject({ code: "BROADCAST_CREATE_FAILED" });
     });
 
     it("throws QUOTA_EXCEEDED on 403 quota error", async () => {
       mockLiveBroadcastsInsert.mockRejectedValue({ code: 403, message: "quota exceeded" });
 
-      await expect(makeClient().createBroadcast("T", "D")).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+      await expect(makeClient().createBroadcast("T", "D", "unlisted")).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
     });
 
     it("throws TOKEN_EXPIRED on 401 error", async () => {
       mockLiveBroadcastsInsert.mockRejectedValue({ code: 401, message: "invalid credentials" });
 
-      await expect(makeClient().createBroadcast("T", "D")).rejects.toMatchObject({ code: "TOKEN_EXPIRED" });
+      await expect(makeClient().createBroadcast("T", "D", "unlisted")).rejects.toMatchObject({ code: "TOKEN_EXPIRED" });
     });
   });
 
@@ -188,7 +193,7 @@ describe("YouTubeClient", () => {
       });
 
       const client = makeClient();
-      await client.createBroadcast("T", "D");
+      await client.createBroadcast("T", "D", "unlisted");
       const health = await client.pollHealth();
 
       expect(health).toEqual({ healthy: true, streamHealth: "good" });

@@ -6,6 +6,7 @@ import { requireRole } from "../middleware/auth.js";
 import type { PlatformConfig } from "../gateway/modules/platform/types.js";
 import { PlatformConfigDao } from "../platforms/platformConfigDao.js";
 import { logger } from "../logger.js";
+import { isValidPlatformPrivacy } from "@invisible-av-booth/shared";
 
 const OAUTH_STATE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -80,7 +81,8 @@ export function createPlatformRouter(database: Database, authService: AuthServic
     }
     const existing = configs[0]!;
     const { privacy } = request.body as { privacy?: string };
-    if (privacy && !["public", "unlisted", "private", "EVERYONE", "ALL_FRIENDS", "SELF"].includes(privacy)) {
+    // Per-platform check: a Facebook value saved as the YouTube default would prefill a choice YouTube rejects.
+    if (privacy !== undefined && !isValidPlatformPrivacy(platformType, privacy)) {
       response.status(400).json({ error: "Invalid privacy value" });
       return;
     }
@@ -90,6 +92,11 @@ export function createPlatformRouter(database: Database, authService: AuthServic
       response.status(404).json({ error: "Platform not configured" });
       return;
     }
+    logger.info("Platform default privacy updated", { userId: request.jwtPayload!.sub, context: { platformType, privacy: privacy ?? null } });
+    // StreamingPlatformService copies platform config at load and sends the default to tablets as the
+    // Manage Streams dropdown prefill. Reload so the new prefill reaches them without a restart.
+    // (The default is only a prefill: a stream always uses the value chosen at start.)
+    onPlatformChanged?.();
     response.json(sanitize(updated));
   });
 

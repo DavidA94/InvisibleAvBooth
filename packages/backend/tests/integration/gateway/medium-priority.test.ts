@@ -78,7 +78,7 @@ describe("Stream health polling (B14)", () => {
 
     // Start streaming
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Listen for health update (polling happens on HEALTH_POLL_INTERVAL_MS = 20s)
@@ -99,7 +99,7 @@ describe("Stream health polling (B14)", () => {
     const client = await connectClient();
 
     await new Promise<void>((resolve) => {
-      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll" }, () => resolve());
+      client.emit(CTS_PLATFORM_COMMAND, { type: "startAll", privacyByPlatform: { youtube: "public" } }, () => resolve());
     });
 
     // Make health poll fail 3 times (HEALTH_FAILURE_THRESHOLD = 3)
