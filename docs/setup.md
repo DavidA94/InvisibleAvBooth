@@ -303,7 +303,7 @@ With the server running and logged in as admin:
    - **My Profile** — streams to your personal profile (requires account 60+ days old with 100+ followers)
 5. If only one Page exists and no other options, it's auto-selected
 
-> **Privacy:** Profile connections default to "Only Me" for safe testing. Change the default in the platform settings. ADMIN and AvPowerUser can override per-stream in the Manage Streams modal.
+> **Privacy:** Profile connections default to "Only Me" for safe testing, and YouTube defaults to "Unlisted". You can change the default in the platform settings. The default only sets what the Manage Streams privacy dropdown starts on. Each stream goes out with the privacy shown in that row when Go Live is tapped, never with the stored default. ADMIN and AvPowerUser can pick a different value for one stream; volunteers see it as read-only text. Pages are always public and have no privacy choice.
 
 ---
 

@@ -121,6 +121,7 @@ F1–F3 covered in `recording-flow.spec.ts` (4 tests).
 | F20 | "Starting…" spinner on button during start   | Multi-platform Req 6.12 | ❌     | Test: send startAll command, before ack arrives verify button shows spinner. Tricky timing.                                                                     |
 | F21 | Button sub-label when manifest not ready     | Multi-platform Req 12.4 | ✅     |                                                                                                                                                                 |
 | F22 | Tapping disabled button opens manifest modal | Multi-platform Req 12.5 | ❌     | IonButton disabled-click behavior doesn't propagate in Playwright. May need the implementation to use `onClick` with internal guard instead of HTML `disabled`. |
+| F56 | Privacy shown in the row is the privacy sent | Multi-platform Req 1.10 | ✅     | `manage-streams-privacy-flow.spec.ts` (payload); backend data flow in `stream-privacy.test.ts`                                                                  |
 
 ### Lower-Third Widget — Mostly Complete
 
