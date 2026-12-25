@@ -27,6 +27,14 @@ const PUSH_TEXT_SPEED = 240;
 let socket: Socket | null = null;
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
+// Scripture measurement is serialized: requests wait their turn in this queue and are NEVER dropped. See `enqueueMeasurement`.
+interface MeasureRequest {
+  itemId: string;
+  verses: VerseData[];
+}
+let measureQueue: MeasureRequest[] = [];
+let measureRunning = false;
+// Only aborted when the overlay is torn down; never by a new request or a show/push-up.
 let measureAbort: AbortController | null = null;
 let currentItem: LowerThirdItem | null = null;
 let currentPhase: AnimationPhase = "hidden";
@@ -106,6 +114,11 @@ export function destroyOverlay(): void {
     heartbeatInterval = null;
   }
   measureAbort?.abort();
+  measureAbort = null;
+  measureQueue = [];
+  // A measurement that was mid-flight when we were torn down must not leave the queue marked busy, or the
+  // next overlay session would never run a measurement. Its own cleanup (below) leaves the flag alone.
+  measureRunning = false;
 }
 
 // ── Socket ──────────────────────────────────────────────────────────────────
@@ -148,7 +161,6 @@ function connectSocket(): void {
   });
 
   socket.on(STO_LOWER_THIRD_SHOW, (data: { item: LowerThirdItem; skipEntrance?: boolean }) => {
-    measureAbort?.abort();
     if (data.skipEntrance) {
       showImmediate(data.item);
       reportPhase("visible");
@@ -162,7 +174,6 @@ function connectSocket(): void {
   });
 
   socket.on(STO_LOWER_THIRD_PUSH_UP, (data: { item: LowerThirdItem }) => {
-    measureAbort?.abort();
     pushUp(data.item);
   });
 
@@ -179,25 +190,65 @@ function connectSocket(): void {
   });
 
   socket.on(STO_LOWER_THIRD_MEASURE, (data: { itemId: string; verses: VerseData[]; reference: string }) => {
-    measureAbort?.abort();
-    const abort = new AbortController();
-    measureAbort = abort;
-    measureScripture(data.verses, abort.signal)
-      .then((pages) => {
-        if (!abort.signal.aborted) socket!.emit(OTS_LOWER_THIRD_PAGES, { itemId: data.itemId, pages });
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) {
-          const fallback: PageBreakdown = {
-            totalPages: 1,
-            currentPage: 1,
-            pages: [{ pageNumber: 1, startVerse: data.verses[0]?.verseNumber ?? 1, endVerse: data.verses[data.verses.length - 1]?.verseNumber ?? 1 }],
-            useWideWidth: false,
-          };
-          socket!.emit(OTS_LOWER_THIRD_PAGES, { itemId: data.itemId, pages: fallback });
-        }
-      });
+    enqueueMeasurement({ itemId: data.itemId, verses: data.verses });
   });
+}
+
+/**
+ * Queue a scripture measurement and answer it, in order, one at a time.
+ *
+ * Why a queue and not "abort the previous request": this used to keep ONE in-flight measurement and
+ * abort it whenever a new `measure`, `show` or `push-up` arrived. An aborted measurement emits nothing,
+ * so the backend never heard back and, after its 10 s timeout, assumed a single page. That silently gave
+ * wrong pagination to any long scripture whose measurement was interrupted, for example by a session load
+ * (many measurements at once), a manifest edit re-measuring a template, or simply showing something while
+ * a measurement was running. It also dropped the measurement a Verse Step waits on (lower-thirds spec
+ * Req 4.22), which then fell back to the narrow layout.
+ *
+ * Measurement only touches hidden, off-screen elements, so running it during an animation is safe, and
+ * running requests one at a time keeps their hidden clones from competing for layout. Nothing aborts
+ * a request except tearing the overlay down; the backend re-sends pending measurements when an overlay
+ * reconnects (`overlayNamespace`), so a request lost to teardown is asked for again.
+ *
+ * A second request for an item that is still WAITING replaces the first (the backend re-requests after an
+ * edit, and the old text is stale). One that is already running is allowed to finish; the newer request
+ * then runs after it and its result is the one the backend keeps last.
+ */
+function enqueueMeasurement(request: MeasureRequest): void {
+  const waiting = measureQueue.findIndex((queued) => queued.itemId === request.itemId);
+  if (waiting >= 0) measureQueue[waiting] = request;
+  else measureQueue.push(request);
+  void drainMeasurements();
+}
+
+async function drainMeasurements(): Promise<void> {
+  if (measureRunning) return;
+  measureRunning = true;
+  const abort = (measureAbort ??= new AbortController());
+  try {
+    while (measureQueue.length > 0 && !abort.signal.aborted) {
+      const request = measureQueue.shift()!;
+      let pages: PageBreakdown;
+      try {
+        pages = await measureScripture(request.verses, abort.signal);
+      } catch {
+        if (abort.signal.aborted) return;
+        // Measuring failed (not cancelled): answer with a single page so the backend is not left waiting for its timeout.
+        pages = {
+          totalPages: 1,
+          currentPage: 1,
+          pages: [{ pageNumber: 1, startVerse: request.verses[0]?.verseNumber ?? 1, endVerse: request.verses[request.verses.length - 1]?.verseNumber ?? 1 }],
+          useWideWidth: false,
+        };
+      }
+      if (abort.signal.aborted) return;
+      socket?.emit(OTS_LOWER_THIRD_PAGES, { itemId: request.itemId, pages });
+    }
+  } finally {
+    // Only the run that is still current clears the flag: after a teardown a NEW run may already be active,
+    // and clearing it here would let two runs measure at once.
+    if (measureAbort === abort) measureRunning = false;
+  }
 }
 
 // ── Animations ──────────────────────────────────────────────────────────────

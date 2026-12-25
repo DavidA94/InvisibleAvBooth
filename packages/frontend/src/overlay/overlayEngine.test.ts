@@ -539,54 +539,116 @@ describe("overlayEngine", () => {
     });
   });
 
-  describe("STO_LOWER_THIRD_MEASURE abort handling", () => {
-    it("does not emit pages when aborted before resolve", async () => {
-      let resolvePromise: ((value: unknown) => void) | undefined;
-      vi.mocked(measureScripture).mockImplementationOnce(
-        () =>
-          new Promise<unknown>((resolve) => {
-            resolvePromise = resolve;
-          }) as ReturnType<typeof measureScripture>,
-      );
-      socketEmit(STO_LOWER_THIRD_MEASURE, {
-        itemId: "item-a",
-        verses: [{ verseNumber: 1, text: "text" }],
-        reference: "Gen 1:1",
-      });
-      // Second measure aborts the first
-      socketEmit(STO_LOWER_THIRD_MEASURE, {
-        itemId: "item-b",
-        verses: [{ verseNumber: 2, text: "text2" }],
-        reference: "Gen 1:2",
-      });
-      // Resolve the first one (now aborted)
-      resolvePromise!({ totalPages: 1, currentPage: 1, pages: [{ pageNumber: 1, startVerse: 1, endVerse: 1 }], useWideWidth: false });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      // Should not have emitted pages for item-a
-      const pagesEmits = mockSocket.emit.mock.calls.filter((call) => call[0] === OTS_LOWER_THIRD_PAGES && (call[1] as { itemId: string }).itemId === "item-a");
-      expect(pagesEmits).toHaveLength(0);
+  describe("STO_LOWER_THIRD_MEASURE queueing", () => {
+    beforeEach(() => {
+      vi.mocked(measureScripture).mockClear();
+      mockSocket.emit.mockClear();
     });
 
-    it("does not emit fallback when aborted before reject", async () => {
-      let rejectPromise: ((reason: unknown) => void) | undefined;
+    const pagesFor = (verse: number): unknown => ({
+      totalPages: 1,
+      currentPage: 1,
+      pages: [{ pageNumber: 1, startVerse: verse, endVerse: verse }],
+      useWideWidth: false,
+    });
+    const emitted = (itemId: string): unknown[] =>
+      mockSocket.emit.mock.calls.filter((call) => call[0] === OTS_LOWER_THIRD_PAGES && (call[1] as { itemId: string }).itemId === itemId);
+    const measure = (itemId: string, verseNumber: number): void =>
+      socketEmit(STO_LOWER_THIRD_MEASURE, { itemId, verses: [{ verseNumber, text: "text" }], reference: "Gen 1" });
+    const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** Make the next measureScripture call wait until the test resolves it. */
+    function deferNextMeasurement(): { resolve: (verse: number) => void; reject: () => void } {
+      let resolvePromise!: (value: unknown) => void;
+      let rejectPromise!: (reason: unknown) => void;
       vi.mocked(measureScripture).mockImplementationOnce(
         () =>
-          new Promise<unknown>((_resolve, reject) => {
+          new Promise<unknown>((resolve, reject) => {
+            resolvePromise = resolve;
             rejectPromise = reject;
           }) as ReturnType<typeof measureScripture>,
       );
-      socketEmit(STO_LOWER_THIRD_MEASURE, {
-        itemId: "item-c",
-        verses: [{ verseNumber: 1, text: "text" }],
-        reference: "Gen 1:1",
-      });
-      // Abort via SHOW
+      return { resolve: (verse) => resolvePromise(pagesFor(verse)), reject: () => rejectPromise(new Error("fail")) };
+    }
+
+    it("a second request does not cancel the one in flight: both are answered, in order", async () => {
+      const first = deferNextMeasurement();
+      measure("item-a", 1);
+      measure("item-b", 2);
+      await tick();
+      // item-b has not started yet: requests run one at a time.
+      expect(vi.mocked(measureScripture)).toHaveBeenCalledTimes(1);
+
+      first.resolve(1);
+      await tick();
+      await tick();
+
+      expect(emitted("item-a")).toHaveLength(1);
+      expect(emitted("item-b")).toHaveLength(1);
+      const order = mockSocket.emit.mock.calls.filter((call) => call[0] === OTS_LOWER_THIRD_PAGES).map((call) => (call[1] as { itemId: string }).itemId);
+      expect(order).toEqual(["item-a", "item-b"]);
+    });
+
+    it("showing or pushing something while a measurement runs does not lose it", async () => {
+      const pending = deferNextMeasurement();
+      measure("item-c", 1);
       socketEmit(STO_LOWER_THIRD_SHOW, { item: titleItem });
-      // Reject the first one (now aborted)
-      rejectPromise!(new Error("fail"));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const pagesEmits = mockSocket.emit.mock.calls.filter((call) => call[0] === OTS_LOWER_THIRD_PAGES && (call[1] as { itemId: string }).itemId === "item-c");
-      expect(pagesEmits).toHaveLength(0);
+      socketEmit(STO_LOWER_THIRD_PUSH_UP, { item: { ...titleItem, id: "item-t2" } });
+
+      pending.resolve(1);
+      await tick();
+
+      expect(emitted("item-c")).toHaveLength(1);
+    });
+
+    it("a failed measurement is answered with a single-page fallback instead of leaving the backend to time out", async () => {
+      const pending = deferNextMeasurement();
+      measure("item-d", 4);
+      pending.reject();
+      await tick();
+
+      const [, payload] = emitted("item-d")[0] as [string, { pages: { totalPages: number; pages: Array<{ startVerse: number }> } }];
+      expect(payload.pages.totalPages).toBe(1);
+      expect(payload.pages.pages[0]!.startVerse).toBe(4);
+    });
+
+    it("a failure does not stall the requests queued behind it", async () => {
+      const failing = deferNextMeasurement();
+      measure("item-e", 1);
+      measure("item-f", 2);
+      failing.reject();
+      await tick();
+      await tick();
+
+      expect(emitted("item-e")).toHaveLength(1);
+      expect(emitted("item-f")).toHaveLength(1);
+    });
+
+    it("a repeated request for an item still waiting replaces the older one", async () => {
+      const first = deferNextMeasurement();
+      measure("item-g", 1);
+      measure("item-h", 2);
+      socketEmit(STO_LOWER_THIRD_MEASURE, { itemId: "item-h", verses: [{ verseNumber: 9, text: "edited" }], reference: "Gen 1" });
+      first.resolve(1);
+      await tick();
+      await tick();
+
+      expect(emitted("item-h")).toHaveLength(1);
+      expect(vi.mocked(measureScripture)).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(measureScripture).mock.calls[1]![0]).toEqual([{ verseNumber: 9, text: "edited" }]);
+    });
+
+    it("tearing the overlay down cancels queued work and emits nothing afterwards", async () => {
+      const pending = deferNextMeasurement();
+      measure("item-i", 1);
+      measure("item-j", 2);
+      destroyOverlay();
+      pending.resolve(1);
+      await tick();
+      await tick();
+
+      expect(emitted("item-i")).toHaveLength(0);
+      expect(emitted("item-j")).toHaveLength(0);
     });
   });
 
