@@ -294,5 +294,8 @@ _Rationale: when the pastor reads a verse just before or after the prepared pass
 - [x] 78. Playwright flow `lower-third-verse-step.spec.ts` — step out and back sends the right commands, rows at the ends only, fixed positions, tags on a chapter jump, outside-plan state from a server push, auto-close when the item changes, stacked layout at a portrait tablet viewport.
   - _Requirements: 5.28–5.41_
 
+- [x] 80. Overlay measurement fix (Req 7.11) — replace the single abortable measurement with a serial queue so no `measure` request is ever dropped by a newer request, `show` or `push-up`; failures answer with a single-page result; teardown cancels cleanly. Replaces two tests that asserted the dropping with queue tests (order, survives show/push-up, failure fallback, no stall, duplicate replacement, teardown).
+  - _Requirements: 7.11_
+
 - [ ] 79. Manual verification with David using the design reference checklist (Esther 8:9, John 11:35, chapter and book boundaries, Psalm titles, thumb test against Dismiss and close, two tablets); record findings and any tuning (strip widths, stack threshold) in design.md.
   - _Requirements: 4, 5, 6_
