@@ -319,12 +319,17 @@ function pushUp(newItem: LowerThirdItem): void {
   const spacer = document.createElement("div");
   spacer.className = "br-push-spacer";
   oldContent.appendChild(spacer);
-  // Measured BEFORE the width changes: the distance the old text travels is its height at the old width.
+  // The width snaps at the start of the push (it is not animated). Animating width and height together
+  // makes the text rewrap every frame; a snap while the old text is about to slide out is barely visible.
+  //
+  // ORDER MATTERS: change the width BEFORE measuring how far the old text must travel. The old text
+  // rewraps at the new width, so measuring first gives a distance for the wrong height: the slide then
+  // overshoots (narrow to wide, new text ends above the plate and snaps back) or stops short (wide to
+  // narrow, new text jumps up at the end). Measured in a real browser as 63-69 px, versus 0-2 px when the
+  // width does not change.
+  applyPlateWidth(newItem);
   const distanceToMove = oldContent.getBoundingClientRect().height;
 
-  // The width snaps at the start of the push (it is not animated). Animating width and height together
-  // makes the text rewrap every frame; a snap while the old text is already sliding out is barely visible.
-  applyPlateWidth(newItem);
   track.appendChild(newContentEl);
   const newHeight = measureItemHeight(newItem);
 

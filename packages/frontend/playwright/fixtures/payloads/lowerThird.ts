@@ -96,3 +96,58 @@ export function extraVersePayload(overrides: Partial<ExtraVerse> = {}): ExtraVer
 export function verseStepPayload(overrides: Partial<VerseStepState> = {}): VerseStepState {
   return { outside: null, previous: null, next: null, ...overrides };
 }
+
+/**
+ * Real KJV verses used to exercise the overlay's push-up animation in a real browser, where line wrapping
+ * decides the heights. Esther 8:9 is the longest verse in the KJV, "Jesus wept" the shortest.
+ */
+export const OVERLAY_TEST_VERSES = {
+  esther89: [
+    {
+      verseNumber: 9,
+      text: "Then were the king's scribes called at that time in the third month, that is, the month Sivan, on the three and twentieth day thereof; and it was written according to all that Mordecai commanded unto the Jews, and to the lieutenants, and the deputies and rulers of the provinces which are from India unto Ethiopia, an hundred twenty and seven provinces, unto every province according to the writing thereof, and unto every people after their language, and to the Jews according to their writing, and according to their language.",
+    },
+  ],
+  john314to15: [
+    {
+      verseNumber: 14,
+      text: "And as Moses lifted up the serpent in the wilderness, even so must the Son of man be lifted up:",
+    },
+    {
+      verseNumber: 15,
+      text: "That whosoever believeth in him should not perish, but have eternal life.",
+    },
+  ],
+  john316: [
+    {
+      verseNumber: 16,
+      text: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.",
+    },
+  ],
+} as const;
+
+/** A one-page scripture item for the overlay page, with the plate width the measurement would have chosen. */
+export function overlayScriptureItemPayload(
+  id: string,
+  verses: ReadonlyArray<{ verseNumber: number; text: string }>,
+  useWideWidth: boolean,
+): Record<string, unknown> {
+  return {
+    id,
+    type: "Scripture",
+    style: "blue_rhombus",
+    content: { reference: { bookId: 1, chapter: 1, verse: verses[0]!.verseNumber }, formattedReference: `Test ${id}`, verses },
+    autoDismissMs: null,
+    source: "volunteer",
+    templateId: null,
+    templateName: null,
+    used: true,
+    createdAt: "2026-01-01T00:00:00Z",
+    pages: {
+      totalPages: 1,
+      currentPage: 1,
+      pages: [{ pageNumber: 1, startVerse: verses[0]!.verseNumber, endVerse: verses[verses.length - 1]!.verseNumber }],
+      useWideWidth,
+    },
+  };
+}
