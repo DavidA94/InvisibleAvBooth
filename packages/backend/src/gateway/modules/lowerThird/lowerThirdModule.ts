@@ -19,7 +19,7 @@ export class LowerThirdModule implements SocketModule {
   registerSocket(auth: AuthenticatedSocket): void {
     auth.socket.on(CTS_LOWER_THIRD_COMMAND, (command: LowerThirdCommand, ack: (result: CommandResult) => void) => {
       logger.info("Lower-third command received", { userId: auth.jwtPayload.sub, context: { type: command.type } });
-      const result = this.handleCommand(command);
+      const result = this.handleCommand(command, auth.jwtPayload.sub);
       ack(result);
     });
   }
@@ -28,7 +28,7 @@ export class LowerThirdModule implements SocketModule {
     auth.socket.emit(STC_LOWER_THIRD_STATE, this.service.getFullState());
   }
 
-  private handleCommand(command: LowerThirdCommand): CommandResult & { itemId?: string } {
+  private handleCommand(command: LowerThirdCommand, userId: string): CommandResult & { itemId?: string } {
     switch (command.type) {
       case "activate": {
         const result = this.service.activate(command.itemId, command.skipAnimation, command.startPage);
@@ -60,6 +60,11 @@ export class LowerThirdModule implements SocketModule {
       }
       case "page-previous": {
         const result = this.service.pagePrevious();
+        return result.success ? { success: true } : { success: false, error: result.error };
+      }
+      case "step-verse": {
+        // Acknowledged once validated; the measurement and animation are not waited for (same contract as page-next).
+        const result = this.service.stepVerse(command.direction, userId);
         return result.success ? { success: true } : { success: false, error: result.error };
       }
     }

@@ -231,24 +231,30 @@ The system uses a dark-background, high-contrast theme optimized for touch use i
 
 ### Verified Contrast Ratios (WCAG 2.1)
 
-| Pair                                            | Ratio   | Result                                                             |
-| ----------------------------------------------- | ------- | ------------------------------------------------------------------ |
-| `color-text` on `color-bg`                      | ~16.5:1 | ✅ AAA                                                             |
-| `color-text` on `color-surface`                 | ~11.6:1 | ✅ AAA                                                             |
-| `color-text` on `color-primary` (button labels) | ~4.7:1  | ✅ AA                                                              |
-| `color-text` on `color-primary-hover`           | ~5.5:1  | ✅ AA                                                              |
-| `color-text` on `color-success` (status badge)  | ~3.8:1  | ✅ AA Large only — use bold/large text only on success backgrounds |
-| `color-text-muted` on `color-bg`                | ~5.3:1  | ✅ AA                                                              |
-| `color-text-muted` on `color-surface`           | ~3.7:1  | ⚠️ Disabled/secondary text only — WCAG exempt for inactive UI      |
-| `color-danger` on `color-bg`                    | ~5.0:1  | ✅ AA                                                              |
-| `color-warning` on `color-bg`                   | ~8.6:1  | ✅ AAA                                                             |
+Recomputed with the WCAG relative-luminance formula. An earlier version of this table had five wrong values (corrected below), including a pass claimed for text on `color-success` that does not hold.
+
+| Pair                                            | Ratio | Result                                                                            |
+| ----------------------------------------------- | ----- | --------------------------------------------------------------------------------- |
+| `color-text` on `color-bg`                      | 15.96 | ✅ AAA                                                                            |
+| `color-text` on `color-surface`                 | 12.81 | ✅ AAA                                                                            |
+| `color-text` on `color-primary` (button labels) | 4.99  | ✅ AA                                                                             |
+| `color-text` on `color-primary-hover`           | 6.07  | ✅ AA                                                                             |
+| `color-text` on `color-success` (status badge)  | 2.64  | ❌ Fails even AA Large (3:1). Known gap — see the success-green note in Rationale |
+| `color-text` on `#219A52` (darkened success)    | 3.32  | ✅ AA Large only — bold/large text only                                           |
+| `color-text-muted` on `color-bg`                | 6.66  | ✅ AA                                                                             |
+| `color-text-muted` on `color-surface`           | 5.34  | ✅ AA — usable for secondary text on active controls, not only disabled ones      |
+| `color-text-muted` on `color-surface-raised`    | 4.35  | ❌ Just under AA for small text. Disabled/inactive text only, or use `color-text` |
+| `color-danger` on `color-bg`                    | 5.11  | ✅ AA                                                                             |
+| `color-warning` on `color-bg`                   | 7.94  | ✅ AAA                                                                            |
+
+Practical floor: on `color-surface`, the dimmest grey that still meets AA (4.5:1) is about `#939393`, so `color-text-muted` (`#A0A0A0`) is already close to the dimmest allowed. Use hierarchy between `color-text` and `color-text-muted`, plus size and weight, rather than a darker grey, to make something less prominent.
 
 ### Rationale
 
 - Dark background reduces glare on tablet screens in dim environments and makes colored status indicators pop.
 - Deep red primary (`#C0392B`) is distinct from the brighter danger red (`#FF4444`), so accent and error states are never confused.
-- Green success state is essential — "stream is live" must be unambiguous at a glance. Only use large/bold text on `color-success` backgrounds; if small text is ever needed on green, darken to `#219A52`.
-- `color-text-muted` on `color-surface` is intentionally low-contrast for disabled/inactive labels, which are WCAG-exempt under 1.4.3.
+- Green success state is essential — "stream is live" must be unambiguous at a glance. `color-text` on `color-success` measures 2.64:1, which fails WCAG even for large text. Darkening the background to `#219A52` gives 3.32:1, which passes only for bold/large text. Until the shipped success backgrounds are revisited, treat any text on `color-success` as a known contrast gap and do not add new small text on it.
+- `color-text-muted` on `color-surface` (5.34:1) meets AA, so it is acceptable for secondary text on interactive controls. On `color-surface-raised` it is 4.35:1, which is acceptable only for disabled/inactive labels (WCAG-exempt under 1.4.3).
 
 ---
 

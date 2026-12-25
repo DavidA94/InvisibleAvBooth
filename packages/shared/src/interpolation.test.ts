@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatLocalDate, formatScripture, interpolateStreamTitle } from "./interpolation";
+import { formatLocalDate, formatScripture, formatStepReference, interpolateStreamTitle } from "./interpolation";
 
 describe("formatScripture", () => {
   it("formats a single verse", () => {
@@ -86,5 +86,18 @@ describe("formatLocalDate", () => {
 
   it("zero-pads month and day", () => {
     expect(formatLocalDate(new Date(2025, 0, 5, 12, 0))).toBe("2025-01-05");
+  });
+});
+
+describe("formatStepReference", () => {
+  it.each`
+    reference                                            | expected
+    ${{ bookId: 43, chapter: 3, verse: 15 }}             | ${"John 3:15"}
+    ${{ bookId: 43, chapter: 3, verse: 1, verseEnd: 2 }} | ${"John 3:1-2"}
+    ${{ bookId: 43, chapter: 3, verse: 4, verseEnd: 4 }} | ${"John 3:4"}
+    ${{ bookId: 19, chapter: 3, verse: 0 }}              | ${"Psalms 3 (title)"}
+    ${{ bookId: 19, chapter: 3, verse: 0, verseEnd: 2 }} | ${"Psalms 3:0-2"}
+  `("formats $reference as $expected", ({ reference, expected }) => {
+    expect(formatStepReference(reference)).toBe(expected);
   });
 });

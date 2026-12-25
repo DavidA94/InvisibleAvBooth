@@ -80,10 +80,14 @@ export type {
   AddLowerThirdInput,
   EditLowerThirdInput,
   LowerThirdCommand,
+  VerseStepDirection,
+  StepTarget,
+  ExtraVerse,
+  VerseStepState,
 } from "./types/lowerThirds.js";
 
 // Interpolation
-export { interpolateTemplate, interpolateStreamTitle, formatScripture, formatLocalDate } from "./interpolation.js";
+export { interpolateTemplate, interpolateStreamTitle, formatScripture, formatStepReference, formatLocalDate } from "./interpolation.js";
 export type { ScriptureReference, SessionManifestFields } from "./interpolation.js";
 
 // Platform privacy values (shared by the Manage Streams dropdown and backend validation)

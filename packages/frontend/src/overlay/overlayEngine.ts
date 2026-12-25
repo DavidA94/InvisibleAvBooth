@@ -202,16 +202,26 @@ function connectSocket(): void {
 
 // ── Animations ──────────────────────────────────────────────────────────────
 
-function show(item: LowerThirdItem): void {
-  currentItem = item;
-  currentPhase = "showing";
-  // Apply wide width for scripture if measurement determined it reduces wrapping
-  sendLog("info", `show() called: pages=${JSON.stringify(item.pages?.useWideWidth)}, type=${item.type}`);
+/**
+ * Wide width is a per-item decision made by measurement (Req 6.9). Applied by every path that puts an
+ * item on screen: `show`, `showImmediate`, and `pushUp` (Req 6.17). `pushUp` used to skip it, so a wide
+ * scripture pushed over a narrow one kept the narrow plate while its height was measured for the wide
+ * one. That went unnoticed until Verse Stepping, where every step is a push-up between items whose
+ * widths can differ (a long Extra Verse measured wide, then back to a narrow planned page).
+ */
+function applyPlateWidth(item: LowerThirdItem): void {
   if (item.pages?.useWideWidth) {
     wrapper!.classList.add("br-wrapper--wide");
   } else {
     wrapper!.classList.remove("br-wrapper--wide");
   }
+}
+
+function show(item: LowerThirdItem): void {
+  currentItem = item;
+  currentPhase = "showing";
+  sendLog("info", `show() called: pages=${JSON.stringify(item.pages?.useWideWidth)}, type=${item.type}`);
+  applyPlateWidth(item);
   const height = measureItemHeight(item);
   setWrapperVars(height);
   setContent(getContentElement(), item);
@@ -223,11 +233,7 @@ function show(item: LowerThirdItem): void {
 function showImmediate(item: LowerThirdItem): void {
   currentItem = item;
   currentPhase = "visible";
-  if (item.pages?.useWideWidth) {
-    wrapper!.classList.add("br-wrapper--wide");
-  } else {
-    wrapper!.classList.remove("br-wrapper--wide");
-  }
+  applyPlateWidth(item);
   setContent(getContentElement(), item);
   requestAnimationFrame(() => {
     const height = measureItemHeight(item);
@@ -262,8 +268,12 @@ function pushUp(newItem: LowerThirdItem): void {
   const spacer = document.createElement("div");
   spacer.className = "br-push-spacer";
   oldContent.appendChild(spacer);
+  // Measured BEFORE the width changes: the distance the old text travels is its height at the old width.
   const distanceToMove = oldContent.getBoundingClientRect().height;
 
+  // The width snaps at the start of the push (it is not animated). Animating width and height together
+  // makes the text rewrap every frame; a snap while the old text is already sliding out is barely visible.
+  applyPlateWidth(newItem);
   track.appendChild(newContentEl);
   const newHeight = measureItemHeight(newItem);
 

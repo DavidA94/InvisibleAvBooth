@@ -10,6 +10,7 @@ import { useStore } from "../../store";
 import { INITIAL_LOWER_THIRD_STATE } from "../../store/lowerThirdSlice";
 import { TEST_ID_BULK_SCRIPTURE_CANCEL, TEST_ID_BULK_SCRIPTURE_DIALOG, TEST_ID_LOWER_THIRD_TEMPLATE_VALUE } from "../../constants/testIds";
 import type { LowerThirdItem, LowerThirdState } from "@invisible-av-booth/shared";
+import { extraVerse, stepTarget, verseStepState } from "../../test/verseStepFixtures";
 
 const mockEmit = vi.fn();
 vi.mock("../../providers/SocketProvider", () => ({
@@ -971,5 +972,78 @@ describe("LowerThirdWidget — Expanded View", () => {
     act(() => setState({ active: { ...activeScripture, pages: { ...activeScripture.pages!, currentPage: 2 } }, phase: "visible" }));
 
     expect(within(expandedView()).getByTestId("lower-third-expanded-verses")).toHaveTextContent("Let there be light");
+  });
+
+  describe("Verse Stepping", () => {
+    it("the Active row and the Expanded View show the verse that is actually on air, tagged as outside the plan", () => {
+      setState({
+        active: activeScripture,
+        phase: "visible",
+        verseStep: verseStepState({
+          outside: extraVerse({ side: "after", formattedReference: "Genesis 1:4" }),
+          previous: stepTarget({ kind: "return" }),
+          next: stepTarget(),
+        }),
+      });
+      render(<LowerThirdWidget />);
+
+      const activeSection = screen.getByTestId("lower-third-active-section");
+      expect(within(activeSection).getByText("Genesis 1:4")).toBeInTheDocument();
+      expect(within(activeSection).queryByText("Genesis 1:1-3")).not.toBeInTheDocument();
+      expect(within(activeSection).getByTestId("lower-third-row-outside-plan")).toHaveTextContent("Outside planned verses");
+
+      openExpanded();
+      expect(within(expandedView()).getByText("Genesis 1:4")).toBeInTheDocument();
+      expect(within(expandedView()).getByTestId("lower-third-outside-plan-tag")).toBeInTheDocument();
+    });
+
+    it("disables the widget's page controls while an Extra Verse is on screen", () => {
+      setState({
+        active: activeScripture,
+        phase: "visible",
+        verseStep: verseStepState({ outside: extraVerse({ side: "after" }), previous: stepTarget({ kind: "return" }) }),
+      });
+      render(<LowerThirdWidget />);
+      const activeSection = screen.getByTestId("lower-third-active-section");
+      expect(within(activeSection).getByLabelText("Next page")).toBeDisabled();
+      expect(within(activeSection).getByLabelText("Previous page")).toBeDisabled();
+    });
+
+    it("tapping a step row in the Expanded View sends step-verse with that direction", () => {
+      setState({ active: activeScripture, phase: "visible", verseStep: verseStepState({ previous: stepTarget() }) });
+      render(<LowerThirdWidget />);
+      openExpanded();
+
+      fireEvent.click(within(expandedView()).getByTestId("lower-third-step-previous-row"));
+
+      expect(mockEmit).toHaveBeenCalledWith(expect.anything(), { type: "step-verse", direction: "previous" }, expect.any(Function));
+    });
+
+    it("the widget itself has no step rows (Expanded View only, Req 5.36)", () => {
+      setState({ active: activeScripture, phase: "visible", verseStep: verseStepState({ previous: stepTarget(), next: stepTarget() }) });
+      render(<LowerThirdWidget />);
+      expect(screen.queryByTestId("lower-third-step-previous-row")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("lower-third-step-next-row")).not.toBeInTheDocument();
+    });
+
+    it("stays open through a step and its return, because the item id does not change (Req 5.37)", () => {
+      setState({ active: activeScripture, phase: "visible", verseStep: verseStepState({ previous: stepTarget() }) });
+      render(<LowerThirdWidget />);
+      openExpanded();
+
+      act(() =>
+        setState({ active: activeScripture, phase: "visible", verseStep: verseStepState({ outside: extraVerse(), next: stepTarget({ kind: "return" }) }) }),
+      );
+      expect(screen.getByTestId("lower-third-expanded-view")).toBeInTheDocument();
+      act(() => setState({ active: activeScripture, phase: "visible", verseStep: verseStepState({ previous: stepTarget() }) }));
+      expect(screen.getByTestId("lower-third-expanded-view")).toBeInTheDocument();
+    });
+
+    it("disables the step rows during a transition lock", () => {
+      setState({ active: activeScripture, phase: "showing", transitionLocked: true, verseStep: verseStepState({ previous: stepTarget() }) });
+      render(<LowerThirdWidget />);
+      openExpanded();
+      expect(within(expandedView()).getByTestId("lower-third-step-previous-row")).toBeDisabled();
+    });
   });
 });

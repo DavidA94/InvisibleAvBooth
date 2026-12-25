@@ -426,6 +426,7 @@ WidgetContainer (title: "Lower Thirds", connections: [{ label: "Overlay", status
 │   │   └── StatusOverlay ("Dismissing...", blocks interaction)
 │   └── PaginationRow (if paginated scripture)
 │   └── [Expand button — active scripture only, left of Dismiss] → ExpandedScriptureModal
+│       └── body: verses (or the Extra Verse) + ExpandedControlStrip (page controls, NextPagePreview, 2 × VerseStepRow)
 ├── LibrarySection
 │   ├── TemplateItems (sorted by name)
 │   │   └── Row ([Show page — multi-page scripture only] + Show button visible, swipe-left for Go Live, swipe-right for Go Live)
@@ -471,7 +472,7 @@ _Added after the initial release. Supersedes Risk 4 in requirements.md (Req 4.14
 
 ### Expanded View (Large Text View of the Active Scripture)
 
-_Added after the initial release. Requirements 5.23–5.27. Frontend only: no new socket events, commands, or backend changes._
+_Added after the initial release. Requirements 5.23–5.27. Frontend only: no new socket events, commands, or backend changes. (Verse Stepping, below, later added a control strip and one command to this modal; the original text-only decision stands.)_
 
 **Why:** the active row only shows the reference and a page range, so volunteers could not see which words were on screen when paginating. The dashboard has no copy of the rendered graphic, and building one would mean duplicating the overlay's CSS and animation engine (Risk 7). The decision, confirmed with David, is **text only**: the verses of the current page at a readable size, with the same pagination controls.
 
@@ -493,6 +494,169 @@ _Added after the initial release. Requirements 5.23–5.27. Frontend only: no ne
 | Disable Dismiss and close and Prev/Next during a transition lock | Matches the widget. Closing the modal while the backend rejects the dismiss would look like success while the verse stays on air. The lock feedback itself ("Dismissing" overlay) remains in the widget. |
 | Close on item change rather than "follow the active item"        | Simpler, and a modal that silently switches to different verses is a hazard live.                                                                                                                        |
 | No auto-dismiss countdown in the modal                           | Not requested; the widget still shows it. Add if volunteers lose verses mid-pagination.                                                                                                                  |
+
+### Verse Stepping (Extra Verses Outside the Planned Range)
+
+_Added after the initial release. Requirements 4.16–4.27, 5.28–5.41, 6.17, 7.10, 8.5; Risks 9–11._
+
+**Why:** a pastor sometimes decides to read the verse just before, or a few after, the passage the volunteer prepared. Today the only way up is to add a new library item and show it, which is slow and puts the volunteer in the library mid-service. The volunteer needs "one verse back" and "one verse on" next to the page controls, without leaving the Expanded View and without saving anything.
+
+**The key idea:** an Extra Verse is not a new library item. It is a one-verse Scripture item synthesized on the fly, pushed to the overlay with the existing push-up, and tracked as a cursor on the active copy. The library, sessions and the item's id are untouched.
+
+#### State model
+
+The cursor is `null` (on the planned pages) or `{ side: "before" | "after", steps: n ≥ 1, verse }`.
+
+| Position                         | `previous` (top row)                           | `next` (bottom row)                             |
+| -------------------------------- | ---------------------------------------------- | ----------------------------------------------- |
+| Planned, first page (multi-page) | verse before range → cursor `before`, 1        | — (use page controls)                           |
+| Planned, last page (multi-page)  | — (use page controls)                          | verse after range → cursor `after`, 1           |
+| Planned, single page             | verse before range                             | verse after range                               |
+| Planned, middle page             | —                                              | —                                               |
+| `before`, steps = 1              | one more verse back (steps 2)                  | **return** to first planned page, cursor `null` |
+| `before`, steps > 1              | one more verse back (steps + 1)                | forward one verse (steps − 1)                   |
+| `after`, steps = 1               | **return** to last planned page, cursor `null` | one more verse on (steps 2)                     |
+| `after`, steps > 1               | back one verse (steps − 1)                     | one more verse on (steps + 1)                   |
+
+A step is also unavailable (cell shows "—") at Genesis 1:1 (nothing before) and Revelation 22:21 (nothing after).
+
+Why a cursor and not a list of past verses: back always means "the verse next to this one" or "the planned page", so nothing but the side and count is needed. David's simpler fallback (once outside the plan, one verse at a time) was considered; it turned out to cost the same, so the full chain was kept.
+
+#### Shared types (`packages/shared/src/types/lowerThirds.ts`)
+
+```ts
+export type VerseStepDirection = "previous" | "next";
+
+/** What one tap on a Verse Step Row will put on screen. Computed by the backend; the frontend never queries the Bible. */
+export interface StepTarget {
+  kind: "verse" | "return";
+  /** A single verse, or for "return" the planned page's range (verse..verseEnd). Labelled with the shared `formatStepReference`, which prints a lone verse 0 as "Psalms 3 (title)". */
+  reference: ScriptureReference;
+  /** Verse 0 (a Psalm title) needs its own label because the shared formatter prints chapter only for it. */
+  isTitleVerse: boolean;
+  /** First words of the verse (or of the planned page), capped so the payload stays small. The frontend cuts it with CSS. */
+  hintText: string;
+  /** Different chapter than what is on screen now → "New chapter" tag. */
+  crossesChapter: boolean;
+  /** Different book than what is on screen now → "New book" tag (implies crossesChapter). */
+  crossesBook: boolean;
+}
+
+export interface ExtraVerse {
+  side: "before" | "after";
+  steps: number;
+  reference: ScriptureReference;
+  formattedReference: string;
+  verse: VerseData;
+}
+
+export interface VerseStepState {
+  outside: ExtraVerse | null;
+  previous: StepTarget | null;
+  next: StepTarget | null;
+}
+// LowerThirdState gains:  verseStep: VerseStepState | null;
+// LowerThirdCommand gains: { type: "step-verse"; direction: VerseStepDirection }
+```
+
+#### Backend
+
+- **`ScriptureNavigator`** (new, `services/scriptureNavigator.ts`, class with the database injected) is the single place that knows Bible order. `getVerseBefore(location)` / `getVerseAfter(location)` return one verse row or null. One query each, using SQLite row-value comparison: `WHERE (BOOKID, CHAPTERNO, VERSENO) < (?, ?, ?) ORDER BY BOOKID DESC, CHAPTERNO DESC, VERSENO DESC LIMIT 1` (and `>` with `ASC` for after). Assumes book ids are canonical order (Risk 10, verified against the shipped data). Kept out of `LowerThirdService` (already ~720 lines) and behind a small interface so a second translation can replace it.
+- **`LowerThirdService`** gains `stepVerse(direction): Result<void, string>`, decomposed per the testing steering doc:
+  - `_resolveStep(direction)` → `{ kind: "verse", location } | { kind: "return", page } | error`. Pure of side effects; all validation (Req 4.19) lives here so it runs before anything changes.
+  - `_buildStepItem(extra)` → the synthesized one-verse item. **Its id is `${active.id}:step:${n}`, never `active.id`.** `reportPages(itemId, …)` writes pages into `this.active` when ids match, so reusing the id would overwrite the planned page breakdown with the one-verse result.
+  - `_beginStepMeasurement(stepItem)`: sets `pendingStep = { token, item, direction }`, sends `sto:lower-third:measure`, starts the `VERSE_STEP_MEASURE_TIMEOUT_MS` timer. `isTransitionLocked()` also returns true while `pendingStep` is set, so the dashboard disables its controls and activate/dismiss/page commands are rejected.
+  - `reportPages` checks `pendingStep` first: a result for `pendingStep.item.id` calls `_commitStep`. The timeout calls `_commitStep` with a narrow single-page fallback and logs a warning.
+  - `_commitStep(pages)`: if the token is stale (cancelled) return. Otherwise set the cursor, phase `showing`, start the fallback timer, send `sto:lower-third:push-up` with the synthesized item, recompute targets, clear `pendingStep`, emit state.
+  - `_cancelPendingStep()` is called from `forceClear`, `dismissActive`, the auto-dismiss callback, `reportPhase("hidden")`, `activate`, and `destroy`. Anything that changes what is on air must cancel it, or a late measurement would push an Extra Verse over a dismissed or replaced item.
+  - Return to the planned range: no measurement needed (pages already measured). Set cursor `null`, set `currentPage`, push-up the planned active copy.
+  - `_computeVerseStep()`: fills `outside`, `previous`, `next` (Req 4.23). Called after activate, page change, and step, not on every emit, so state emission stays cheap.
+  - `_buildOverlayItem()`: the item to send the overlay in a `state` event on reconnect: the synthesized item when `outside` is set, else the active copy (Req 4.25).
+- **`LowerThirdModule`**: handles `step-verse`, acknowledging after validation (the animation is not waited for; the same contract as `page-next`).
+- `pageNext` / `pagePrevious` return "Return to the planned verses first" while `outside` is set.
+- No new overlay events. `measure`, `pages`, `push-up` and `state` carry everything.
+
+#### Overlay
+
+One change: `pushUp()` must apply the incoming item's `useWideWidth` (Req 6.17), as `show` / `showImmediate` already do. Today it does not, which is an existing gap for a wide scripture pushed over a narrow one and becomes visible with stepping. **Decision (implemented):** the width snaps at the start of the push, after the old text's travel distance is measured at the old width. It is not animated, because animating width and height together makes the text rewrap every frame. Confirm on a real overlay in task 79.
+
+#### Frontend
+
+New components in `components/lower-thirds/`, each one file, each small:
+
+- `ExpandedControlStrip.tsx`: lays out the two columns and owns the stacked/side-by-side decision via `useResizeObserver` + `remToPx` (threshold `EXPANDED_STRIP_STACK_BELOW_REM`, starting at 36rem, tuned on a real tablet). Passes the sub-parts below.
+- `NextPagePreview.tsx`: one muted line, CSS ellipsis. Needs a helper `versesOnPageNumber(item, page)` in `pageReference.ts` (generalizing `versesOnPage`).
+- `VerseStepRow.tsx`: arrow, reference (never truncated), `New chapter` / `New book` tag, text hint (ellipsis). `data-state="available" | "disabled"`, `data-testid` from `constants/testIds.ts`, accessible name per Req 5.40. Whole row is the button (min 2.75rem).
+- `ExpandedScriptureModal` renders `outside` (reference, verse, **Outside planned verses** tag) instead of `versesOnPage` when set, and passes `disabled` to the page controls.
+- The widget Active row shows the on-air reference and the same tag (Req 5.36). Formatting of a target's label: shared formatter, plus a small helper for verse 0 (`Psalm 3 title`).
+
+Widths: left column `flex: 0 0 30%`, right column `flex: 0 0 45%`, space between; a 1px divider (`color-border`). Stacked: columns become rows, the vertical divider a horizontal one. Everything in rem, classes in `LowerThirdWidget.css`, no inline styles.
+
+```
+Side by side                                            Stacked
+┌────────────────┬─────────────────────────┐            ┌─────────────────────────┐
+│ ◀ John 3:14-15 ▶│ ◀ John 3:13: For God…   │            │ ◀ John 3:14-15 ▶        │
+│ John 3:16: And… │ ▶ John 3:16: And as…    │            │ John 3:16: And…         │
+└────────────────┴─────────────────────────┘            ├─────────────────────────┤
+                                                         │ ◀ John 3:13: For God…   │
+                                                         │ ▶ John 3:16: And as…    │
+                                                         └─────────────────────────┘
+```
+
+#### Decisions and alternatives
+
+| Decision                                                              | Reason                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Extra Verse is ephemeral on the active copy, not a library item       | Nothing to clean up, no second path onto the screen, Expanded View/lock/`used` keep working. Cost: not re-playable (Risk 9).                                                                                                                                       |
+| Push-up for both stepping out and returning                           | Existing, tested animation; reference line and verse scroll together so no frame shows a mismatched pair (correctness property 12). Rejected: a custom reference crossfade (new animation code, mismatch risk).                                                    |
+| Cursor (`side`, `steps`) not a history list                           | Back is always "neighbor verse" or "the planned page"; nothing else needs remembering.                                                                                                                                                                             |
+| Fixed top/bottom row positions, empty row keeps its space             | A row that changes position under a volunteer's thumb puts the wrong verse on air.                                                                                                                                                                                 |
+| Page controls disabled while outside                                  | "Next page" has no meaning outside the pages; the return row is the only way back, so one control does one thing.                                                                                                                                                  |
+| Backend computes targets                                              | Frontend has no Bible data, and the other tablet gets the same answer from the same state broadcast.                                                                                                                                                               |
+| Measure the Extra Verse before pushing                                | Gets the right width for a long verse (Esther 8:9) using the existing `measure`. Cost: a short wait, bounded by a 2s timeout (not the 10s library timeout, which is too long to hold a volunteer's tap).                                                           |
+| Same arrows as page controls, but in a separate column with a divider | Reuse of the glyph reads as "previous / next"; the separate column, the reference on each row, and the divider make mis-taps unlikely. Revisit if volunteers confuse them in testing (David: add features during testing).                                         |
+| No confirmation on a step                                             | Speed matters when the pastor asks; the return row is one tap away, and the row says exactly what it will show.                                                                                                                                                    |
+| Verse area has a 12rem minimum height                                 | Keeps the rows where the thumb expects them while verses of different lengths go by (Req 5.41). Found in Playwright: the strip moved 35px between a 2-verse page and a 1-verse Extra Verse. Cost: a little empty space under a short verse. Tune on a real tablet. |
+| Widget has no step rows                                               | Widget space is tight; David confirmed Expanded View only. The widget still shows the on-air reference.                                                                                                                                                            |
+
+#### Failure behavior
+
+| Situation                                                  | Result                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Step during a transition lock                              | Rejected, nothing changes. The rows are disabled, so a rejection is a race with another tablet.        |
+| No verse before Genesis 1:1 / after Revelation 22:21       | Row not offered. A command for it is rejected.                                                         |
+| Measurement slow or overlay offline                        | Narrow single-page fallback after 2s (immediately if offline); warning logged; the step still happens. |
+| Force Clear / dismiss / auto-dismiss during a pending step | Pending step cancelled; nothing is pushed over the cleared screen.                                     |
+| Another tablet steps                                       | State broadcast updates this tablet's rows and body; the modal stays open (item id unchanged).         |
+| Overlay reconnects                                         | Receives the Extra Verse (what is actually on air), not the planned page.                              |
+| Item replaced by another activation                        | Cursor cleared with the active copy; Expanded View closes (Req 5.27).                                  |
+
+#### Lifecycle questions (steering: feature completeness)
+
+- _Access:_ Show a scripture, tap Expand, rows appear at the ends of the planned pages. No setup, no permissions beyond the existing lower-third commands (same roles as paging).
+- _Prerequisites:_ the `kjv` table (already needed for lower thirds). If the overlay is offline the step still works with the fallback width.
+- _State lives:_ backend memory only, on the active copy (like the active item). Not in the Session Manager, not in the database.
+- _How the volunteer knows it worked:_ the row they tapped changes (or is replaced by the return row), the body shows the new verse and reference with the **Outside planned verses** tag, and the widget Active row shows the on-air reference.
+- _First use versus normal use:_ none; nothing to configure.
+
+#### Test checklist: references to check visually
+
+| What to check                       | Reference(s)                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Shortest verse as a neighbor        | John 11:34-36 around 11:35 ("Jesus wept")                                                                 |
+| Longest verse (width, plate height) | Esther 8:8 → next (8:9); Esther 8:10 → previous (8:9). Compare narrow vs wide, check no overflow          |
+| Chapter boundary, back and forward  | John 3:1 back → John 2:25; John 3:36 forward → John 4:1; Genesis 1:31 forward → Genesis 2:1               |
+| Book boundary                       | Genesis 50:26 forward → Exodus 1:1; Malachi 4:6 forward → Matthew 1:1 (testament change)                  |
+| Hard stops                          | Genesis 1:1 (no previous row); Revelation 22:21 (no next row)                                             |
+| Single-chapter books                | 3 John 1:14 forward → Jude 1:1; Obadiah 1:21 forward → Jonah 1:1                                          |
+| Psalm titles (verse 0)              | Psalm 3:1 back → Psalm 3 title; back again → Psalm 2:12                                                   |
+| Chain and return                    | Esther 8:7 (1 page) forward, forward, back, back: lands on the planned page                               |
+| Single page / multi page ends       | John 3:16 (both rows); John 3:1-5 (first page: top row only; last page: bottom row only; middle: neither) |
+| Reference is right at every moment  | Watch the stream output while stepping: reference and verse always match                                  |
+| Thumb test on a tablet              | Bottom (next) row versus **Dismiss and close** in the stacked layout                                      |
+| Two tablets                         | Step on one; the other's rows and body follow                                                             |
+| Width after push-up                 | Narrow planned verses, step to a wide-measured verse, step back: plate width follows both ways            |
+| Auto-dismiss during an Extra Verse  | Item with a timer: the Extra Verse dismisses when the timer fires                                         |
 
 ### Swipe-to-Reveal Implementation
 
@@ -658,6 +822,11 @@ This is a static file directory, NOT an npm package. It does not participate in 
 9. **Overlay connection status is visible**: The widget's connection indicator reflects real-time overlay connectivity and resolution correctness.
 10. **A bad `startPage` never disturbs the screen**: `activate` with an invalid or unmeasured `startPage` is rejected before any state, timer, or overlay change. The library copy's `currentPage` is never modified by activation.
 11. **The Expanded View never outlives its item**: it is open only while the item it was opened for is the Active item, so it cannot show stale or different verses.
+12. **The reference on screen always matches the verse on screen**: an Extra Verse and its reference travel in one synthesized item through one push-up; the planned reference line is never shown over an Extra Verse.
+13. **A bad or stale step never disturbs the screen**: `step-verse` is validated before any change (lock, position, neighbor exists), and a pending step is cancelled by anything that changes what is on air, so a late measurement cannot push over a cleared or replaced item.
+14. **Stepping out and back restores the planned page exactly**, and the library copy of the item is never modified by a step.
+15. **Page controls and verse steps never change the screen at the same time**: `page-next` / `page-previous` are rejected while an Extra Verse is on screen.
+16. **Verse Step Rows never change position**: previous is always the top row, next the bottom row; an unavailable row stays empty.
 
 ---
 
@@ -670,7 +839,10 @@ This is a static file directory, NOT an npm package. It does not participate in 
 - `LowerThirdModule` — command handling, ack responses, initial state
 - `ExpandedScriptureModal` / Expand button — visibility (active scripture only), current-page verses only, pagination states, footer actions, auto-close when the item changes or is cleared, no reopen on re-activation
 - `LowerThirdWidget` — sections, swipe actions, countdown, show-page popover (`PreviewDialog` is tested as a component only; the widget does not use it)
-- `LowerThirdOverlay` — phase reporting, measurement, disconnect timeout, force clear
+- `LowerThirdOverlay` — phase reporting, measurement, disconnect timeout, force clear; push-up applies the incoming item's width
+- `ScriptureNavigator` — neighbor lookup inside a chapter, across chapters, across books, verse 0, both ends of the Bible
+- `LowerThirdService` verse steps (`it.each` table over the state model above) — every allowed/rejected position, return restores page, chain out and back, lock and stale-pending cancellation (force clear, dismiss, auto-dismiss, replace), measurement timeout fallback, library copy untouched, overlay reconnect payload, `page-next` rejected outside
+- `ExpandedControlStrip`, `VerseStepRow`, `NextPagePreview` — visibility rules, fixed row positions, tags, disabled states, narrow stacking, accessible names, extra-verse body and widget Active row
 
 ### Integration Tests
 
@@ -682,6 +854,7 @@ This is a static file directory, NOT an npm package. It does not participate in 
 - Template resolution: update manifest → verify library recomputes
 - Overlay reconnect: disconnect → reconnect → verify skipEntrance
 - Force Clear: mid-animation → force clear → verify instant hidden
+- Verse steps: show scripture → step out → overlay receives push-up with a one-verse item → step back → overlay receives the planned page; step during lock rejected; Force Clear mid-measurement leaves the screen clear
 
 ### Overlay Integration Tests (Playwright)
 
@@ -691,6 +864,7 @@ This is a static file directory, NOT an npm package. It does not participate in 
 - **Measurement**: send measure → verify correct PageBreakdown response
 - **Disconnect timeout**: disconnect → wait 15s → verify local dismiss
 - **Reconnect skipEntrance**: activate → disconnect → reconnect → immediate render, reports `visible`
+- **Push-up width**: narrow scripture → push-up wide scripture → wrapper has the wide class and measured height; push back → narrow again
 - **Reconnect after timer**: activate with auto-dismiss → disconnect → timer fires → reconnect → no render
 - **Force Clear**: mid-animation → force-clear → instant hide, reports `hidden`
 - **Resolution telemetry**: non-1920×1080 viewport → reports `isCorrect: false`
@@ -701,3 +875,9 @@ This is a static file directory, NOT an npm package. It does not participate in 
 - OBS wrong resolution: verify dashboard banner
 - Scene switch: verify overlay stays connected
 - Backend restart: verify overlay dismisses after 15s, reconnects cleanly
+
+### Implementation notes (Verse Stepping)
+
+- The overlay keeps ONE in-flight measurement (`measureAbort`): a new `measure` event aborts the previous one, and `show` / `push-up` abort it too. A step's measurement can therefore be dropped if a library measurement is requested at the same moment (for example a manifest edit re-measuring a scripture template). The step then falls back after `VERSE_STEP_MEASURE_TIMEOUT_MS` to the narrow layout, which is the designed degradation. The same weakness exists for library measurements (they fall back to one page after 10s). Not changed here.
+- `LowerThirdState.verseStep` is computed lazily and cached by (active id, page, cursor): `getFullState()` runs on every emit and every client connect, and each recompute is two unindexed table scans (~5 ms each).
+- Dashboard state keeps the PLANNED item as `active` (needed for the return path); the overlay's reconnect state (`getOverlayState`) swaps in the item actually on air.

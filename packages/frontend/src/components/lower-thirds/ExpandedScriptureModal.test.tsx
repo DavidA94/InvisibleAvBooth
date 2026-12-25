@@ -2,16 +2,22 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import "../../test/ionicMocks";
 import { ExpandedScriptureModal } from "./ExpandedScriptureModal";
+import { extraVerse, stepTarget, verseStepState } from "../../test/verseStepFixtures";
 import {
   TEST_ID_LOWER_THIRD_EXPANDED_CLOSE_BUTTON,
   TEST_ID_LOWER_THIRD_EXPANDED_DISMISS_AND_CLOSE_BUTTON,
   TEST_ID_LOWER_THIRD_EXPANDED_FORCE_CLEAR_BUTTON,
   TEST_ID_LOWER_THIRD_EXPANDED_VERSES,
+  TEST_ID_LOWER_THIRD_OUTSIDE_PLAN_TAG,
+  TEST_ID_LOWER_THIRD_STEP_NEXT_ROW,
   TEST_ID_LOWER_THIRD_PAGINATION,
   TEST_ID_LOWER_THIRD_PAGE_INFO,
   TEST_ID_MODAL_FOOTER,
 } from "../../constants/testIds";
 import type { LowerThirdItem } from "@invisible-av-booth/shared";
+
+// The control strip measures its own width; jsdom has no ResizeObserver.
+vi.mock("../../hooks/useResizeObserver", () => ({ useResizeObserver: () => 0 }));
 
 const verses = [
   { verseNumber: 1, text: "In the beginning" },
@@ -51,10 +57,11 @@ function renderModal(props: Partial<Parameters<typeof ExpandedScriptureModal>[0]
     onClose: vi.fn(),
     onPageNext: vi.fn(),
     onPagePrevious: vi.fn(),
+    onStepVerse: vi.fn(),
     onDismissAndClose: vi.fn(),
     onForceClear: vi.fn(),
   };
-  render(<ExpandedScriptureModal item={scripture(1)} transitionLocked={false} {...handlers} {...props} />);
+  render(<ExpandedScriptureModal item={scripture(1)} transitionLocked={false} verseStep={null} {...handlers} {...props} />);
   return handlers;
 }
 
@@ -73,9 +80,11 @@ describe("ExpandedScriptureModal", () => {
       <ExpandedScriptureModal
         item={scripture(1)}
         transitionLocked={false}
+        verseStep={null}
         onClose={vi.fn()}
         onPageNext={vi.fn()}
         onPagePrevious={vi.fn()}
+        onStepVerse={vi.fn()}
         onDismissAndClose={vi.fn()}
         onForceClear={vi.fn()}
       />,
@@ -84,9 +93,11 @@ describe("ExpandedScriptureModal", () => {
       <ExpandedScriptureModal
         item={scripture(2)}
         transitionLocked={false}
+        verseStep={null}
         onClose={vi.fn()}
         onPageNext={vi.fn()}
         onPagePrevious={vi.fn()}
+        onStepVerse={vi.fn()}
         onDismissAndClose={vi.fn()}
         onForceClear={vi.fn()}
       />,
@@ -152,5 +163,32 @@ describe("ExpandedScriptureModal", () => {
     expect(screen.getByLabelText("Previous page")).toBeDisabled();
     expect(screen.getByTestId(TEST_ID_LOWER_THIRD_EXPANDED_CLOSE_BUTTON)).not.toBeDisabled();
     expect(screen.getByTestId(TEST_ID_LOWER_THIRD_EXPANDED_FORCE_CLEAR_BUTTON)).not.toBeDisabled();
+  });
+
+  describe("while an Extra Verse is on screen", () => {
+    const outside = verseStepState({ outside: extraVerse({ formattedReference: "Genesis 1:4", verse: { verseNumber: 4, text: "And God saw the light" } }) });
+
+    it("shows that verse and its own reference instead of the planned page, with the outside tag", () => {
+      renderModal({ verseStep: outside, item: scripture(1) });
+      expect(screen.getByText("Genesis 1:4")).toBeInTheDocument();
+      expect(screen.queryByText("Genesis 1:1-3")).not.toBeInTheDocument();
+      const verseList = screen.getByTestId(TEST_ID_LOWER_THIRD_EXPANDED_VERSES);
+      expect(verseList).toHaveTextContent("And God saw the light");
+      expect(verseList).not.toHaveTextContent("In the beginning");
+      expect(screen.getByTestId(TEST_ID_LOWER_THIRD_OUTSIDE_PLAN_TAG)).toHaveTextContent("Outside planned verses");
+    });
+
+    it("has no tag while on planned pages", () => {
+      renderModal({ verseStep: verseStepState(), item: scripture(1) });
+      expect(screen.queryByTestId(TEST_ID_LOWER_THIRD_OUTSIDE_PLAN_TAG)).not.toBeInTheDocument();
+    });
+
+    it("keeps Force Clear, Close and Dismiss and close available and sends steps from its rows", () => {
+      const handlers = renderModal({ verseStep: verseStepState({ outside: outside.outside, previous: stepTarget({ kind: "return" }), next: stepTarget() }) });
+      fireEvent.click(screen.getByTestId(TEST_ID_LOWER_THIRD_STEP_NEXT_ROW));
+      expect(handlers.onStepVerse).toHaveBeenCalledWith("next");
+      expect(screen.getByTestId(TEST_ID_LOWER_THIRD_EXPANDED_FORCE_CLEAR_BUTTON)).toBeEnabled();
+      expect(screen.getByTestId(TEST_ID_LOWER_THIRD_EXPANDED_DISMISS_AND_CLOSE_BUTTON)).toBeEnabled();
+    });
   });
 });

@@ -260,3 +260,39 @@ _Frontend only. Rationale: volunteers could not easily see which words were on s
 
 - [x] 69. Req 5.10 revision: extract `AddLowerThirdMenu`; 2.75rem targets and 0.25rem gap; `:focus-visible` ring; close on Escape (focus back to Add) and outside tap; `aria-haspopup`/`aria-expanded`, `role="menu"`/`menuitem`, arrow-key navigation. Unit + Playwright tests (including measured target height at a scaled viewport).
   - _Requirements: 5.10_
+
+---
+
+## Phase 10: Enhancement — Verse Stepping (Extra Verses Outside the Planned Range)
+
+_Rationale: when the pastor reads a verse just before or after the prepared passage, the volunteer should be able to put exactly that verse on screen in one tap from the Expanded View, without saving anything. See design.md "Verse Stepping". Also adds the Next-page Preview (David's Request 1)._
+
+- [x] 70. Spec update — requirements (Req 4.16–4.27, 5.28–5.41, 6.17, 7.10, 8.5, glossary, Risks 9–11), design ("Verse Stepping" section, tree, correctness properties 12–16, test strategy and visual reference checklist), this phase. Also corrected the contrast table in `architecture.md` (five values were wrong; text on `color-success` fails AA Large).
+  - _Requirements: 4, 5, 6, 7, 8_
+
+- [x] 71. Shared — `StepTarget`, `ExtraVerse`, `VerseStepState`, `VerseStepDirection` types; `verseStep` on `LowerThirdState`; `step-verse` on `LowerThirdCommand`.
+  - _Requirements: 4.16, 4.23, 8.5_
+
+- [x] 72. Backend — `ScriptureNavigator` (neighbor lookup across chapters and books, verse 0, ends of the Bible) with unit tests including `it.each` boundary tables; confirm the `kjv` book-id order assumption against the real data and record the result in design Risk 10.
+  - _Requirements: 4.18_
+
+- [x] 73. Backend — `LowerThirdService`: cursor, `stepVerse`, `_resolveStep`, `_buildStepItem` (distinct id), pending measurement with `VERSE_STEP_MEASURE_TIMEOUT_MS`, `_commitStep`, `_cancelPendingStep` wired into force-clear / dismiss / auto-dismiss / hidden / activate / destroy, return path, `_computeVerseStep`, `_buildOverlayItem` for reconnect, page commands rejected while outside, transition lock includes pending step, INFO/WARN logging with `userId`; `LowerThirdModule` passthrough.
+  - _Requirements: 4.16–4.27_
+
+- [x] 74. Backend tests — service unit tests (`it.each` over the state model; stale-pending cancellation; timeout fallback; library copy untouched; reconnect payload), module test, socket integration test (step out, step back, rejected cases, overlay receives push-up with a one-verse item and a distinct id).
+  - _Requirements: 4.16–4.27_
+
+- [x] 75. Overlay — `pushUp()` applies the incoming item's `useWideWidth`; verify the width and height animations together and record the outcome in design; unit tests and a Playwright check (narrow → wide → narrow).
+  - _Requirements: 6.17, 7.10_
+
+- [x] 76. Frontend — `versesOnPageNumber` helper; `NextPagePreview`; `VerseStepRow`; `ExpandedControlStrip` (two columns, stacked below `EXPANDED_STRIP_STACK_BELOW_REM` via `useResizeObserver`/`remToPx`); `ExpandedScriptureModal` shows the Extra Verse and tag and disables page controls; widget Active row shows the on-air reference and tag; command wiring; test IDs, CSS (rem only, no inline styles), `data-state`, accessible names.
+  - _Requirements: 5.28–5.41_
+
+- [x] 77. Frontend unit tests — strip, rows (visibility per position, fixed positions, tags, disabled under lock, verse 0 label), preview (absent cases), modal (extra verse body, disabled page controls), widget Active row; narrow stacking.
+  - _Requirements: 5.28–5.41_
+
+- [x] 78. Playwright flow `lower-third-verse-step.spec.ts` — step out and back sends the right commands, rows at the ends only, fixed positions, tags on a chapter jump, outside-plan state from a server push, auto-close when the item changes, stacked layout at a portrait tablet viewport.
+  - _Requirements: 5.28–5.41_
+
+- [ ] 79. Manual verification with David using the design reference checklist (Esther 8:9, John 11:35, chapter and book boundaries, Psalm titles, thumb test against Dismiss and close, two tablets); record findings and any tuning (strip widths, stack threshold) in design.md.
+  - _Requirements: 4, 5, 6_

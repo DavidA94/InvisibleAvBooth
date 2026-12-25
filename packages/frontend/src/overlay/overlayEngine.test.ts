@@ -375,6 +375,26 @@ describe("overlayEngine", () => {
       socketEmit(STO_LOWER_THIRD_PUSH_UP, { item: newItem });
       expect(getWrapper().classList.contains("br-phase--pushing")).toBe(true);
     });
+
+    // Req 6.17: found while specifying Verse Steps. Each step is a push-up between items whose measured widths can differ.
+    it.each`
+      from     | to       | wideAfter
+      ${false} | ${true}  | ${true}
+      ${true}  | ${false} | ${false}
+      ${true}  | ${true}  | ${true}
+    `("applies the incoming item's width (wide $from -> wide $to)", ({ from, to, wideAfter }) => {
+      const withWidth = (item: LowerThirdItem, id: string, wide: boolean): LowerThirdItem => ({
+        ...item,
+        id,
+        pages: { ...item.pages!, useWideWidth: wide },
+      });
+      socketEmit(STO_LOWER_THIRD_SHOW, { item: withWidth(scriptureItem, "wide-from", from) });
+      expect(getWrapper().classList.contains("br-wrapper--wide")).toBe(from);
+
+      socketEmit(STO_LOWER_THIRD_PUSH_UP, { item: withWidth(scriptureItem, "wide-to", to) });
+
+      expect(getWrapper().classList.contains("br-wrapper--wide")).toBe(wideAfter);
+    });
   });
 
   describe(STO_LOWER_THIRD_MEASURE, () => {

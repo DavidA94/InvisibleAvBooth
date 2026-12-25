@@ -30,5 +30,15 @@ export function versesOnPage(item: LowerThirdItem): VerseData[] {
   const content = item.content as ScriptureContent;
   const pageInfo = item.pages?.pages[item.pages.currentPage - 1];
   if (!pageInfo) return content.verses;
-  return content.verses.filter((verse) => verse.verseNumber >= pageInfo.startVerse && verse.verseNumber <= pageInfo.endVerse);
+  return versesInPage(item, pageInfo);
+}
+
+/**
+ * The verses of one page, by its start/end verse. The single copy of the overlay's page filter on the
+ * dashboard side: `versesOnPage` (what is on screen) and the Next-page Preview (what comes next) both go
+ * through it, so they can never disagree about which verses a page holds.
+ */
+export function versesInPage(item: LowerThirdItem, page: PageInfo): VerseData[] {
+  const content = item.content as ScriptureContent;
+  return content.verses.filter((verse) => verse.verseNumber >= page.startVerse && verse.verseNumber <= page.endVerse);
 }

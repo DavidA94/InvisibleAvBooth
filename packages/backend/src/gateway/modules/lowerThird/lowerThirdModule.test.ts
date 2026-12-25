@@ -14,6 +14,7 @@ const mockService = {
   editLibraryItem: vi.fn(() => ({ success: true, value: { id: "edited" } })),
   pageNext: vi.fn(() => ({ success: true, value: undefined })),
   pagePrevious: vi.fn(() => ({ success: true, value: undefined })),
+  stepVerse: vi.fn((): { success: boolean; value?: undefined; error?: string } => ({ success: true, value: undefined })),
   getFullState: vi.fn(() => ({
     active: null,
     library: [],
@@ -53,6 +54,7 @@ describe("LowerThirdModule", () => {
         overlayResolutionCorrect: false,
         transitionLocked: false,
         overlayStale: false,
+        verseStep: null,
       };
       eventBus.emit(BUS_LOWER_THIRD_STATE_CHANGED, state);
 
@@ -211,6 +213,28 @@ describe("LowerThirdModule", () => {
       const ack = vi.fn();
       handler({ type: "add-to-library", input: { type: "Title", content: { title: "X" } } }, ack);
       expect(ack).toHaveBeenCalledWith({ success: false, error: "Scripture not found" });
+    });
+
+    it("handles step-verse with the direction and the user id, acknowledging after validation", () => {
+      const socket = { on: vi.fn() };
+      const auth = { socket, jwtPayload: { sub: "u1", username: "admin", role: "ADMIN", iat: 0, exp: 9999999999 } };
+      module.registerSocket(auth as never);
+      const handler = socket.on.mock.calls.find((c) => c[0] === CTS_LOWER_THIRD_COMMAND)?.[1] as (cmd: unknown, ack: (r: unknown) => void) => void;
+      const ack = vi.fn();
+      handler({ type: "step-verse", direction: "next" }, ack);
+      expect(mockService.stepVerse).toHaveBeenCalledWith("next", "u1");
+      expect(ack).toHaveBeenCalledWith({ success: true });
+    });
+
+    it("returns the error when a step-verse is rejected", () => {
+      mockService.stepVerse.mockReturnValueOnce({ success: false, error: "No later verse to show" });
+      const socket = { on: vi.fn() };
+      const auth = { socket, jwtPayload: { sub: "u1", username: "admin", role: "ADMIN", iat: 0, exp: 9999999999 } };
+      module.registerSocket(auth as never);
+      const handler = socket.on.mock.calls.find((c) => c[0] === CTS_LOWER_THIRD_COMMAND)?.[1] as (cmd: unknown, ack: (r: unknown) => void) => void;
+      const ack = vi.fn();
+      handler({ type: "step-verse", direction: "next" }, ack);
+      expect(ack).toHaveBeenCalledWith({ success: false, error: "No later verse to show" });
     });
 
     it("returns error on failed page-next", () => {

@@ -12,7 +12,7 @@ import { EditLowerThirdDialog } from "./EditLowerThirdDialog";
 import { PaginationControls } from "./PaginationControls";
 import { ExpandedScriptureModal } from "./ExpandedScriptureModal";
 import type { ConnectionStatus } from "../../types";
-import type { LowerThirdItem, AddLowerThirdInput, EditLowerThirdInput } from "@invisible-av-booth/shared";
+import type { LowerThirdItem, AddLowerThirdInput, EditLowerThirdInput, VerseStepDirection } from "@invisible-av-booth/shared";
 import "./LowerThirdWidget.css";
 
 /**
@@ -29,7 +29,8 @@ function deriveOverlayStatus(overlayConnected: boolean, overlayResolutionCorrect
 
 export function LowerThirdWidget(): ReactNode {
   const { state, sendCommand } = useLowerThirdState();
-  const { active, library, phase, autoDismissAt, overlayConnected, overlayResolutionCorrect, transitionLocked } = state;
+  const { active, library, phase, autoDismissAt, overlayConnected, overlayResolutionCorrect, transitionLocked, verseStep } = state;
+  const extraVerse = verseStep?.outside ?? null;
 
   const connections = [deriveOverlayStatus(overlayConnected, overlayResolutionCorrect)];
 
@@ -66,6 +67,10 @@ export function LowerThirdWidget(): ReactNode {
 
   const handlePagePrevious = (): void => {
     void sendCommand({ type: "page-previous" });
+  };
+
+  const handleStepVerse = (direction: VerseStepDirection): void => {
+    void sendCommand({ type: "step-verse", direction });
   };
 
   const [addType, setAddType] = useState<AddMenuSelection | null>(null);
@@ -128,6 +133,7 @@ export function LowerThirdWidget(): ReactNode {
                 onDismiss={handleDismiss}
                 onForceClear={handleForceClear}
                 onExpand={() => setExpandedItemId(active.id)}
+                extraVerse={extraVerse}
                 onSwipeOpen={() => setOpenRowId(active.id)}
                 forceClose={openRowId !== active.id && openRowId !== null}
               />
@@ -136,6 +142,7 @@ export function LowerThirdWidget(): ReactNode {
                   item={active}
                   pages={active.pages}
                   transitionLocked={transitionLocked}
+                  outsidePlannedRange={extraVerse !== null}
                   onPageNext={handlePageNext}
                   onPagePrevious={handlePagePrevious}
                 />
@@ -197,9 +204,11 @@ export function LowerThirdWidget(): ReactNode {
           <ExpandedScriptureModal
             item={active}
             transitionLocked={transitionLocked}
+            verseStep={verseStep}
             onClose={() => setExpandedItemId(null)}
             onPageNext={handlePageNext}
             onPagePrevious={handlePagePrevious}
+            onStepVerse={handleStepVerse}
             onDismissAndClose={handleDismissAndClose}
             onForceClear={handleExpandedForceClear}
           />

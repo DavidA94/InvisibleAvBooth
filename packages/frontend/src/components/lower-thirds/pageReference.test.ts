@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatPageRange, versesOnPage } from "./pageReference";
+import { formatPageRange, versesOnPage, versesInPage } from "./pageReference";
 import type { LowerThirdItem } from "@invisible-av-booth/shared";
 
 const item = {
@@ -49,5 +49,30 @@ describe("versesOnPage", () => {
   it("returns every verse when there is no page breakdown", () => {
     const item = { ...paged(1), pages: null } as LowerThirdItem;
     expect(versesOnPage(item)).toHaveLength(3);
+  });
+});
+
+describe("versesInPage", () => {
+  const withVerses = {
+    content: {
+      reference: { bookId: 43, chapter: 3, verse: 1, verseEnd: 3 },
+      formattedReference: "John 3:1-3",
+      verses: [
+        { verseNumber: 1, text: "one" },
+        { verseNumber: 2, text: "two" },
+        { verseNumber: 3, text: "three" },
+      ],
+    },
+  } as unknown as LowerThirdItem;
+
+  it.each`
+    startVerse | endVerse | expectedVerses
+    ${1}       | ${2}     | ${[1, 2]}
+    ${3}       | ${3}     | ${[3]}
+    ${2}       | ${3}     | ${[2, 3]}
+    ${9}       | ${9}     | ${[]}
+  `("page $startVerse-$endVerse holds verses $expectedVerses", ({ startVerse, endVerse, expectedVerses }) => {
+    const verses = versesInPage(withVerses, { pageNumber: 1, startVerse, endVerse });
+    expect(verses.map((verse) => verse.verseNumber)).toEqual(expectedVerses);
   });
 });

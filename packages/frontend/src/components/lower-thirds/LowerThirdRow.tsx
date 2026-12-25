@@ -1,6 +1,7 @@
 import {
   TEST_ID_LOWER_THIRD_DISMISS_BUTTON,
   TEST_ID_LOWER_THIRD_EXPAND_BUTTON,
+  TEST_ID_LOWER_THIRD_ROW_OUTSIDE_PLAN,
   TEST_ID_LOWER_THIRD_SHOW_BUTTON,
   TEST_ID_LOWER_THIRD_STATUS_OVERLAY,
   TEST_ID_LOWER_THIRD_TEMPLATE_VALUE,
@@ -8,7 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { IonIcon } from "@ionic/react";
 import { chevronExpandOutline } from "ionicons/icons";
-import type { LowerThirdItem, AnimationPhase, TitleContent, TitleSubtitleContent, ScriptureContent } from "@invisible-av-booth/shared";
+import type { LowerThirdItem, AnimationPhase, TitleContent, TitleSubtitleContent, ScriptureContent, ExtraVerse } from "@invisible-av-booth/shared";
 import { SwipeableRow } from "../SwipeableRow";
 import { ActiveCountdown } from "./ActiveCountdown";
 import { ShowPageButton } from "./ShowPageButton";
@@ -24,6 +25,12 @@ interface LowerThirdRowProps {
   onForceClear?: () => void;
   /** Open the Expanded View for this active scripture item (Req 5.23). */
   onExpand?: () => void;
+  /**
+   * The Extra Verse on screen, if the volunteer stepped outside the planned verses (Req 5.36). The Active
+   * row then shows what is actually on air, not the planned reference, so a volunteer looking only at
+   * the widget is never told the wrong scripture is up.
+   */
+  extraVerse?: ExtraVerse | null;
   onActivate?: (itemId: string) => void;
   onActivateImmediate?: (itemId: string) => void;
   /** Show a multi-page scripture starting on the given 1-based page (Req 5.19-5.22). */
@@ -80,6 +87,7 @@ export function LowerThirdRow({
   onDismiss,
   onForceClear,
   onExpand,
+  extraVerse,
   onActivate,
   onActivateImmediate,
   onActivatePage,
@@ -152,13 +160,19 @@ export function LowerThirdRow({
           <span className="lt-row-title lt-row-title--template">
             <span className="lt-row-template-name">{getDisplayTitle(item)}</span>
             <span className="lt-row-template-value" data-testid={TEST_ID_LOWER_THIRD_TEMPLATE_VALUE}>
-              {getTemplateValue(item)}
+              {section === "active" && extraVerse ? extraVerse.formattedReference : getTemplateValue(item)}
             </span>
           </span>
         ) : (
-          <span className="lt-row-title">{getDisplayTitle(item)}</span>
+          <span className="lt-row-title">{section === "active" && extraVerse ? extraVerse.formattedReference : getDisplayTitle(item)}</span>
         )}
-        <span className="lt-row-subtitle">{getSubtitle(item)}</span>
+        {section === "active" && extraVerse ? (
+          <span className="lt-row-subtitle lt-row-subtitle--outside" data-testid={TEST_ID_LOWER_THIRD_ROW_OUTSIDE_PLAN}>
+            Outside planned verses
+          </span>
+        ) : (
+          <span className="lt-row-subtitle">{getSubtitle(item)}</span>
+        )}
       </div>
 
       {/* Auto-dismiss countdown */}

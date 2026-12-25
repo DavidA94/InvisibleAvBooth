@@ -234,6 +234,16 @@ export const TEST_ID_LOWER_THIRD_GO_LIVE_AREA = "lower-third-go-live-area";
 export const TEST_ID_LOWER_THIRD_DELETE_AREA = "lower-third-delete-area";
 export const TEST_ID_LOWER_THIRD_PAGINATION = "lower-third-pagination";
 export const TEST_ID_LOWER_THIRD_PAGE_INFO = "lower-third-page-info";
+export const TEST_ID_LOWER_THIRD_EXPANDED_STRIP = "lower-third-expanded-strip";
+export const TEST_ID_LOWER_THIRD_NEXT_PAGE_PREVIEW = "lower-third-next-page-preview";
+export const TEST_ID_LOWER_THIRD_STEP_PREVIOUS_ROW = "lower-third-step-previous-row";
+export const TEST_ID_LOWER_THIRD_STEP_NEXT_ROW = "lower-third-step-next-row";
+/** Empty slot that holds a Verse Step Row's position when that step is not offered (Req 5.30). */
+export const TEST_ID_LOWER_THIRD_STEP_PREVIOUS_SLOT = "lower-third-step-previous-slot";
+export const TEST_ID_LOWER_THIRD_STEP_NEXT_SLOT = "lower-third-step-next-slot";
+export const TEST_ID_LOWER_THIRD_OUTSIDE_PLAN_TAG = "lower-third-outside-plan-tag";
+/** The same indicator on the widget's Active row (the Expanded View covers the widget but both are in the DOM). */
+export const TEST_ID_LOWER_THIRD_ROW_OUTSIDE_PLAN = "lower-third-row-outside-plan";
 export const TEST_ID_LOWER_THIRD_COUNTDOWN = "lower-third-countdown";
 export const TEST_ID_LOWER_THIRD_STATUS_OVERLAY = "lower-third-status-overlay";
 export const TEST_ID_LOWER_THIRD_TEMPLATE_VALUE = "lower-third-template-value";

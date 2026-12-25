@@ -28,6 +28,23 @@ export function formatScripture(ref: ScriptureReference): string {
 }
 
 /**
+ * Label for a Verse Step target (lower-thirds spec Req 5.30-5.32): a single verse, a page range
+ * (the "return" row), or a Psalm title.
+ *
+ * Why not `formatScripture`: that formatter treats verse 0 as "the whole chapter" and shifts a verse-0
+ * range to start at 1, which is right for a library reference but wrong here. A step target is always
+ * an exact verse or an exact page, and the numbers must match what the volunteer sees on the page
+ * controls (`formatPageRange` prints the literal start-end). A lone verse 0 is the Psalm title, so it
+ * is labelled as such instead of printing "Psalm 3:0".
+ */
+export function formatStepReference(ref: ScriptureReference): string {
+  const bookName = BIBLE_BOOKS[ref.bookId] ?? `Book ${ref.bookId}`;
+  const isRange = ref.verseEnd !== undefined && ref.verseEnd !== ref.verse;
+  if (ref.verse === 0 && !isRange) return `${bookName} ${ref.chapter} (title)`;
+  return isRange ? `${bookName} ${ref.chapter}:${ref.verse}-${ref.verseEnd}` : `${bookName} ${ref.chapter}:${ref.verse}`;
+}
+
+/**
  * Today's date as YYYY-MM-DD in the local time zone of the machine running the code.
  *
  * Why not `toISOString().slice(0, 10)`: that is the UTC date, so an evening service in a US

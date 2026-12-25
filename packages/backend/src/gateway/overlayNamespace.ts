@@ -41,7 +41,7 @@ export function registerOverlayNamespace(io: Server, service: LowerThirdService)
     logger.info("Overlay client connected", { context: { socketId: socket.id } });
 
     // Send initial state
-    const state = service.getFullState();
+    const state = service.getOverlayState();
     const skipEntrance = state.phase === "visible";
     socket.emit(STO_LOWER_THIRD_STATE, { ...state, skipEntrance });
 

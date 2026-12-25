@@ -11,6 +11,7 @@ export const INITIAL_LOWER_THIRD_STATE: LowerThirdState = {
   overlayResolutionCorrect: false,
   transitionLocked: false,
   overlayStale: false,
+  verseStep: null,
 };
 
 export interface LowerThirdSlice {

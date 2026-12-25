@@ -378,6 +378,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  /* Keeps the control strip (and the footer under it) in about the same place while the volunteer steps
+     through verses of different lengths (Req 5.41). Without it, a one-line verse pulls the "next verse"
+     row up by a line or two, which is most of a 2.75rem target, exactly when they tap it repeatedly. Longer
+     verses still grow the view. */
+  min-height: 12rem;
 }
 
 .lt-expanded-verse {
@@ -392,10 +397,184 @@
   font-weight: 700;
 }
 
-.lt-expanded-pagination {
+/* Tag shown beside the reference while an Extra Verse is on screen (Req 5.33). Warning color so it reads as
+   "you are off the plan"; the verse text itself is never dimmed. */
+.lt-outside-tag {
+  margin-left: 0.75rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-warning);
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-warning);
+  vertical-align: middle;
+}
+
+.lt-row-subtitle--outside {
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+/* ── Expanded View control strip (Req 5.28-5.40) ─────────────────────────── */
+
+/* Two columns, each two rows tall, so row 1 sits beside row 1 and row 2 beside row 2. Widths are 30% and
+   45% of the strip (Req 5.28); the gap is whatever is left, which keeps the divider visually centered. Every
+   row is at least 2.75rem so both columns line up and every control is a primary-action target. */
+.lt-strip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-control-gap);
   margin-top: 1rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--color-border);
+}
+
+.lt-strip-left {
+  flex: 0 0 30%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lt-strip-right {
+  flex: 0 0 45%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lt-strip-divider {
+  align-self: stretch;
+  flex: 0 0 1px;
+  background: var(--color-border);
+}
+
+/* Narrow: columns become rows and the divider turns horizontal (Req 5.35). */
+.lt-strip[data-state="stacked"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.lt-strip[data-state="stacked"] .lt-strip-left,
+.lt-strip[data-state="stacked"] .lt-strip-right {
+  flex: 0 0 auto;
+}
+
+.lt-strip[data-state="stacked"] .lt-strip-divider {
+  flex: 0 0 1px;
+  align-self: stretch;
+}
+
+/* The page controls and the preview each take a full 2.75rem row so they line up with the step rows. */
+.lt-strip-left .lt-pagination {
+  min-height: 2.75rem;
+  padding: 0;
+  gap: 0.25rem;
+}
+
+.lt-strip-left .lt-page-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-next-page-preview {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+  /* Muted, small, one line, cut with an ellipsis (Req 5.29). Display-only: not a control. */
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lt-next-page-preview-ref {
+  flex: 0 0 auto;
+  white-space: pre;
+}
+
+/* Holds a step row's position when that step is not offered, so rows never move (Req 5.30). */
+.lt-step-slot {
+  min-height: 2.75rem;
+}
+
+/* One tappable row: arrow, reference (never cut), optional tag, muted hint (cut). The whole row is the
+   target. Outlined, not filled, so it cannot be mistaken for the filled page/footer buttons (design,
+   decisions table). Hint is color-text-muted: 5.34:1 on color-surface (architecture.md §9). */
+.lt-step-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  width: 100%;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lt-step-row:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+}
+
+.lt-step-row:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.lt-step-row:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lt-step-arrow {
+  flex: 0 0 auto;
+  font-size: 1rem;
+}
+
+.lt-step-reference {
+  flex: 0 0 auto;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lt-step-colon {
+  font-weight: 400;
+}
+
+.lt-step-tag {
+  margin-left: 0.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 0.25rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  vertical-align: middle;
+}
+
+.lt-step-hint {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Force Clear sits at the far left, Close / Dismiss and close at the far right, so reaching for the
