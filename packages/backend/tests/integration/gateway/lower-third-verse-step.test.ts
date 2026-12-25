@@ -2,7 +2,7 @@
  * Verse Stepping integration tests (lower-thirds spec Req 4.16-4.27).
  *
  * Runs the whole path with the real KJV data: dashboard `step-verse` command -> service -> overlay
- * `measure` -> overlay `pages` reply -> overlay `push-up` -> phase report. Uses the real table so the
+ * `push-up` -> phase report (an Extra Verse is not measured; it takes the planned item's plate width). Uses the real table so the
  * book and testament boundaries (Genesis -> Exodus, Malachi -> Matthew) and Psalm titles are checked
  * against the data the church actually runs on, not a fixture.
  */
@@ -11,15 +11,8 @@ import { io as ioClient } from "socket.io-client";
 import type { Socket } from "socket.io-client";
 import { buildTestServer, resetServer, destroyServer, loginAsAdmin } from "../harness.js";
 import type { TestServer } from "../harness.js";
-import {
-  CTS_LOWER_THIRD_COMMAND,
-  OTS_LOWER_THIRD_PAGES,
-  OTS_LOWER_THIRD_PHASE,
-  STO_LOWER_THIRD_MEASURE,
-  STO_LOWER_THIRD_PUSH_UP,
-  STO_LOWER_THIRD_STATE,
-} from "@invisible-av-booth/shared";
-import type { LowerThirdCommand, LowerThirdItem, PageBreakdown, ScriptureReference } from "@invisible-av-booth/shared";
+import { CTS_LOWER_THIRD_COMMAND, OTS_LOWER_THIRD_PHASE, STO_LOWER_THIRD_PUSH_UP, STO_LOWER_THIRD_STATE } from "@invisible-av-booth/shared";
+import type { LowerThirdCommand, LowerThirdItem, ScriptureReference } from "@invisible-av-booth/shared";
 
 let server: TestServer;
 const sockets: Socket[] = [];
@@ -34,17 +27,13 @@ afterEach(() => {
   server.ctx.lowerThirdService.forceClear();
 });
 
-/** An overlay that behaves like the real one: answers `measure` with a one-page result and reports phases. */
-async function connectFakeOverlay(options: { wide?: boolean } = {}): Promise<{ socket: Socket; pushed: LowerThirdItem[]; states: unknown[] }> {
+/** An overlay that behaves like the real one: reports `visible` once a push-up has animated. */
+async function connectFakeOverlay(): Promise<{ socket: Socket; pushed: LowerThirdItem[]; states: unknown[] }> {
   const socket = ioClient(`http://localhost:${server.port}/overlay`, { transports: ["websocket"] });
   sockets.push(socket);
   const pushed: LowerThirdItem[] = [];
   const states: unknown[] = [];
   socket.on(STO_LOWER_THIRD_STATE, (state) => states.push(state));
-  socket.on(STO_LOWER_THIRD_MEASURE, (data: { itemId: string }) => {
-    const pages: PageBreakdown = { totalPages: 1, currentPage: 1, pages: [], useWideWidth: options.wide ?? false };
-    socket.emit(OTS_LOWER_THIRD_PAGES, { itemId: data.itemId, pages });
-  });
   socket.on(STO_LOWER_THIRD_PUSH_UP, (data: { item: LowerThirdItem }) => {
     pushed.push(data.item);
     socket.emit(OTS_LOWER_THIRD_PHASE, "visible");
@@ -95,14 +84,15 @@ function showSinglePage(reference: ScriptureReference): void {
 
 describe("Verse Stepping end to end", () => {
   it("steps out, further out, and back to the planned page, with the overlay receiving each push-up", async () => {
-    const overlay = await connectFakeOverlay({ wide: true });
+    const overlay = await connectFakeOverlay();
     const dashboard = await connectDashboard();
     showSinglePage({ bookId: 43, chapter: 3, verse: 16 });
 
     expect((await sendCommand(dashboard, { type: "step-verse", direction: "next" })).success).toBe(true);
     await waitFor(() => overlay.pushed.length === 1, "first push-up");
     expect(overlay.pushed[0]!.content).toMatchObject({ formattedReference: "John 3:17" });
-    expect(overlay.pushed[0]!.pages!.useWideWidth).toBe(true);
+    // Not re-measured: it takes the planned item's plate width.
+    expect(overlay.pushed[0]!.pages!.useWideWidth).toBe(false);
     expect(overlay.pushed[0]!.id).not.toBe(server.ctx.lowerThirdService.getActive()!.id);
 
     await waitFor(() => !server.ctx.lowerThirdService.isTransitionLocked(), "unlock");

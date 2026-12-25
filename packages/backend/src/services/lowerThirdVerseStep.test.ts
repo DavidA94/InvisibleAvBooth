@@ -2,7 +2,7 @@ import BetterSqlite3 from "better-sqlite3";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Database } from "better-sqlite3";
 import type { LowerThirdItem, PageBreakdown, ScriptureReference } from "@invisible-av-booth/shared";
-import { LowerThirdService, VERSE_STEP_MEASURE_TIMEOUT_MS } from "./lowerThirdService.js";
+import { LowerThirdService } from "./lowerThirdService.js";
 import { MetadataTemplateDao } from "../dao/metadataTemplateDao.js";
 import { SessionManifestService } from "./sessionManifestService.js";
 import { ScriptureNavigator } from "./scriptureNavigator.js";
@@ -95,12 +95,10 @@ function lastCall(event: string): unknown {
   return calls[calls.length - 1]?.[1];
 }
 
-/** Step and answer the overlay's measurement request, then settle the animation. Returns the pushed item. */
-function stepAndSettle(direction: "previous" | "next", useWideWidth = false): LowerThirdItem {
+/** Step, then settle the animation the way the overlay would. Returns the item that was pushed. */
+function stepAndSettle(direction: "previous" | "next"): LowerThirdItem {
   const result = service.stepVerse(direction);
   if (!result.success) throw new Error(result.error);
-  const measure = lastCall("sto:lower-third:measure") as { itemId: string } | undefined;
-  if (measure) service.reportPages(measure.itemId, { totalPages: 1, currentPage: 1, pages: [], useWideWidth });
   const pushed = (lastCall("sto:lower-third:push-up") as { item: LowerThirdItem }).item;
   service.reportPhase("visible");
   sendToOverlay.mockClear();
@@ -159,22 +157,28 @@ describe("which steps are offered (Req 4.17)", () => {
 });
 
 describe("stepping out", () => {
-  it("measures the neighbor, then pushes a one-verse item with its own reference and a distinct id", () => {
+  it("pushes a one-verse item at once, with its own reference and a distinct id, and measures nothing", () => {
     const itemId = showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
 
     expect(service.stepVerse("next").success).toBe(true);
-    const measure = lastCall("sto:lower-third:measure") as { itemId: string; verses: unknown[]; reference: string };
-    expect(measure.itemId).not.toBe(itemId);
-    expect(measure.itemId.startsWith(`${itemId}:step:`)).toBe(true);
-    expect(measure.verses).toEqual([{ verseNumber: 17, text: "For God sent not his Son into the world to condemn the world." }]);
-    // Nothing is pushed until the overlay answers.
-    expect(sendToOverlay.mock.calls.some((call) => call[0] === "sto:lower-third:push-up")).toBe(false);
 
-    service.reportPages(measure.itemId, { totalPages: 1, currentPage: 1, pages: [], useWideWidth: true });
+    // No round trip to the overlay: a step is a single synchronous change (Req 4.21, 4.22).
+    expect(sendToOverlay.mock.calls.some((call) => call[0] === "sto:lower-third:measure")).toBe(false);
     const pushed = (lastCall("sto:lower-third:push-up") as { item: LowerThirdItem }).item;
-    expect(pushed.id).toBe(measure.itemId);
+    expect(pushed.id).not.toBe(itemId);
+    expect(pushed.id.startsWith(`${itemId}:step:`)).toBe(true);
     expect(pushed.content).toMatchObject({ formattedReference: "John 3:17", reference: { bookId: JOHN, chapter: 3, verse: 17 } });
-    expect(pushed.pages).toEqual({ totalPages: 1, currentPage: 1, pages: [{ pageNumber: 1, startVerse: 17, endVerse: 17 }], useWideWidth: true });
+    expect(pushed.pages).toEqual({ totalPages: 1, currentPage: 1, pages: [{ pageNumber: 1, startVerse: 17, endVerse: 17 }], useWideWidth: false });
+  });
+
+  it.each`
+    plannedWide | expectedWide
+    ${false}    | ${false}
+    ${true}     | ${true}
+  `("uses the planned item's plate width and does not re-measure (planned wide=$plannedWide)", ({ plannedWide, expectedWide }) => {
+    showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, { ...onePerPage(16, 16), useWideWidth: plannedWide });
+    const pushed = stepAndSettle("next");
+    expect(pushed.pages!.useWideWidth).toBe(expectedWide);
   });
 
   it("keeps the planned item and its pages untouched while an Extra Verse is on air (Req 4.15, property 14)", () => {
@@ -188,7 +192,7 @@ describe("stepping out", () => {
     expect(service.getFullState().verseStep!.outside).toMatchObject({ side: "after", steps: 1, formattedReference: "John 3:17" });
   });
 
-  it("holds the transition lock while measuring, rejecting activate, dismiss, paging and a second step", () => {
+  it("holds the normal transition lock while the push-up animates, rejecting activate, dismiss, paging and a second step", () => {
     const itemId = showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
     service.stepVerse("next");
 
@@ -198,75 +202,44 @@ describe("stepping out", () => {
     expect(service.dismissActive().success).toBe(false);
     expect(service.pageNext().success).toBe(false);
     expect(service.stepVerse("previous")).toEqual({ success: false, error: "Transition in progress" });
+
+    service.reportPhase("visible");
+    expect(service.isTransitionLocked()).toBe(false);
   });
 
-  it("falls back to a narrow single page when the overlay does not answer in time, and warns", () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(logger, "warn");
-    showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
-    service.stepVerse("next");
-
-    vi.advanceTimersByTime(VERSE_STEP_MEASURE_TIMEOUT_MS);
-
-    const pushed = (lastCall("sto:lower-third:push-up") as { item: LowerThirdItem }).item;
-    expect(pushed.pages!.useWideWidth).toBe(false);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("measurement timed out"), expect.anything());
-  });
-
-  it("does not wait for a measurement when the overlay is offline", () => {
+  it("works with the overlay offline: it still records the step and sends the push-up", () => {
     showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
     service.setOverlayConnected(false);
     sendToOverlay.mockClear();
 
-    service.stepVerse("next");
+    expect(service.stepVerse("next").success).toBe(true);
 
-    expect(sendToOverlay.mock.calls.some((call) => call[0] === "sto:lower-third:measure")).toBe(false);
     expect((lastCall("sto:lower-third:push-up") as { item: LowerThirdItem }).item.content).toMatchObject({ formattedReference: "John 3:17" });
-  });
-
-  it("ignores a late measurement result after the step was cancelled and never touches the planned pages", () => {
-    const itemId = showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
-    service.stepVerse("next");
-    const measure = lastCall("sto:lower-third:measure") as { itemId: string };
-    service.forceClear();
-    sendToOverlay.mockClear();
-
-    service.reportPages(measure.itemId, { totalPages: 1, currentPage: 1, pages: [], useWideWidth: true });
-
-    expect(sendToOverlay).not.toHaveBeenCalled();
-    expect(service.getLibrary().find((item) => item.id === itemId)!.pages).toEqual(onePerPage(16, 16));
+    expect(service.getFullState().verseStep!.outside).toMatchObject({ steps: 1 });
   });
 });
 
-describe("cancelling a pending step", () => {
-  it("Force Clear cancels it: nothing is pushed over the cleared screen, even when the timeout fires", () => {
-    vi.useFakeTimers();
+describe("clearing an Extra Verse", () => {
+  it("Force Clear clears it", () => {
     showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
-    service.stepVerse("next");
+    stepAndSettle("next");
     service.forceClear();
-    sendToOverlay.mockClear();
-
-    vi.advanceTimersByTime(VERSE_STEP_MEASURE_TIMEOUT_MS * 2);
-
-    expect(sendToOverlay).not.toHaveBeenCalled();
-    expect(service.isTransitionLocked()).toBe(false);
     expect(service.getFullState().verseStep).toBeNull();
+    expect(service.getActive()).toBeNull();
   });
 
-  it("the auto-dismiss timer firing mid-measurement cancels it so the dismissal is not pushed over", () => {
+  it("the auto-dismiss timer dismisses whatever is on screen, including an Extra Verse (Req 4.24)", () => {
     vi.useFakeTimers();
     const added = service.addToLibrary({ type: "Scripture", content: { reference: { bookId: JOHN, chapter: 3, verse: 16 } }, autoDismissMs: 500 });
     if (!added.success) throw new Error("add failed");
     service.reportPages(added.value.id, onePerPage(16, 16));
     service.activate(added.value.id);
     service.reportPhase("visible");
-    service.stepVerse("next");
+    stepAndSettle("next");
     sendToOverlay.mockClear();
 
     vi.advanceTimersByTime(500);
-    vi.advanceTimersByTime(VERSE_STEP_MEASURE_TIMEOUT_MS);
 
-    expect(sendToOverlay.mock.calls.some((call) => call[0] === "sto:lower-third:push-up")).toBe(false);
     expect(sendToOverlay).toHaveBeenCalledWith("sto:lower-third:dismiss", {});
   });
 
@@ -428,11 +401,11 @@ describe("step targets (Req 4.23)", () => {
 });
 
 describe("overlay reconnect (Req 4.25)", () => {
-  it("sends what is actually on air, including the Extra Verse and its measured width", () => {
-    showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, onePerPage(16, 16));
+  it("sends what is actually on air, including the Extra Verse and the planned plate width", () => {
+    showScripture({ bookId: JOHN, chapter: 3, verse: 16 }, { ...onePerPage(16, 16), useWideWidth: true });
     expect(service.getOverlayState().active!.content).toMatchObject({ formattedReference: "John 3:16" });
 
-    stepAndSettle("next", true);
+    stepAndSettle("next");
     const active = service.getOverlayState().active!;
     expect(active.content).toMatchObject({ formattedReference: "John 3:17" });
     expect(active.pages!.useWideWidth).toBe(true);

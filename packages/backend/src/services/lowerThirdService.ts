@@ -36,13 +36,6 @@ const DEFAULT_STYLE: LowerThirdStyle = "blue_rhombus";
 const FALLBACK_TIMEOUT_MS = 5000;
 const MEASUREMENT_TIMEOUT_MS = 10000;
 const DISCONNECT_TIMEOUT_MS = 15000;
-/**
- * How long a Verse Step waits for the overlay to measure the extra verse before assuming the narrow,
- * single-page layout (lower-thirds spec Req 4.22). Deliberately much shorter than MEASUREMENT_TIMEOUT_MS:
- * that one covers background library measurements, whereas here a volunteer has just tapped and the
- * controls are locked until we answer. A wrong plate width is cosmetic; a tap that seems ignored is not.
- */
-export const VERSE_STEP_MEASURE_TIMEOUT_MS = 2000;
 /** Cap on the text hint sent with each step target. The UI cuts it to one line with CSS; this only bounds the payload. */
 const STEP_HINT_MAX_CHARS = 100;
 
@@ -52,22 +45,10 @@ interface VerseCursor {
   /** 1 = the verse right next to the planned range. */
   steps: number;
   verse: LocatedVerse;
-  /** Set when the step commits: id of the synthesized item and the width the overlay measured, so a reconnecting overlay gets the same plate. */
-  committed?: { itemId: string; useWideWidth: boolean };
 }
 
 /** What one step tap will do from the current position (design "State model"). */
 type StepPlan = { kind: "verse"; cursor: VerseCursor } | { kind: "return"; page: number };
-
-/** A step out whose verse is being measured by the overlay. Holds the transition lock until it commits or is cancelled. */
-interface PendingStep {
-  /** Guards against a late measurement result or timeout acting on a step that was cancelled or replaced. */
-  token: number;
-  cursor: VerseCursor;
-  /** Id of the synthesized item, used to recognise its measurement result in `reportPages`. */
-  itemId: string;
-  timer: ReturnType<typeof setTimeout>;
-}
 
 /** Paging is meaningless while an Extra Verse is on screen (Req 4.20); the return row is the way back. */
 const OUTSIDE_RANGE_PAGING_ERROR = "Return to the planned verses first";
@@ -90,8 +71,6 @@ export class LowerThirdService {
   private batchEmitPending = false;
   // Verse stepping (Req 4.16-4.27). Cursor is null while the planned pages are on screen.
   private verseCursor: VerseCursor | null = null;
-  private pendingStep: PendingStep | null = null;
-  private stepCounter = 0;
   // Targets are computed from database lookups, so they are cached and recomputed only when their inputs change.
   private verseStepCache: { key: string; value: VerseStepState | null } | null = null;
 
@@ -417,7 +396,7 @@ export class LowerThirdService {
     if (plan.kind === "return") {
       this._returnToPlannedPage(plan.page);
     } else {
-      this._beginStepMeasurement(plan.cursor);
+      this._stepOutTo(plan.cursor);
     }
 
     const destination = plan.kind === "return" ? "planned pages" : formatStepReference(this._cursorReference(plan.cursor));
@@ -478,55 +457,23 @@ export class LowerThirdService {
   }
 
   /**
-   * Step out: have the overlay measure the one verse (so a long verse gets the right plate width), then
-   * push it. Holds the transition lock while waiting. If the overlay is offline or slow we assume the
-   * narrow single-page layout and continue (Req 4.22): a step must never hang on measurement.
+   * Step out to an Extra Verse: record it and push it to the overlay at once.
+   *
+   * The verse is NOT re-measured. It takes the planned item's plate width (`_buildOverlayItem`), so a very
+   * long verse simply makes the plate taller. That was chosen over measuring it for its own best width
+   * (David): measurement meant a round trip to the overlay, a transition lock held while waiting, a
+   * timeout, and a possible plate width change in the middle of a push-up, all to save a wrapped line on
+   * a rare long verse. A step is therefore one synchronous change with nothing to wait for or cancel.
    */
-  _beginStepMeasurement(cursor: VerseCursor): void {
-    const token = ++this.stepCounter;
-    const itemId = this._stepItemId(token);
-    const timer = setTimeout(() => {
-      logger.warn("Verse step measurement timed out, assuming narrow single page", { context: { itemId } });
-      this._commitStep(token, undefined);
-    }, VERSE_STEP_MEASURE_TIMEOUT_MS);
-    this.pendingStep = { token, cursor, itemId, timer };
-
-    if (!this.overlayConnected) {
-      this._commitStep(token, undefined);
-      return;
-    }
-    this.sendToOverlay?.("sto:lower-third:measure", {
-      itemId,
-      verses: [{ verseNumber: cursor.verse.verseNumber, text: cursor.verse.text }],
-      reference: formatStepReference(this._cursorReference(cursor)),
-    });
+  _stepOutTo(cursor: VerseCursor): void {
+    this.verseCursor = cursor;
+    const item = this._buildOverlayItem();
+    if (!item) return;
+    this._pushToOverlay(item);
     this.emitState();
   }
 
-  /** Finish a step out. `measured` is the overlay's result, or undefined to use the narrow fallback. */
-  _commitStep(token: number, measured: PageBreakdown | undefined): void {
-    const pending = this.pendingStep;
-    if (!pending || pending.token !== token) return;
-    clearTimeout(pending.timer);
-    this.pendingStep = null;
-    if (!this.active) return;
-
-    // A verse is never split across pages, so the answer is always one page. Normalised here (rather than
-    // trusting the result) because the overlay filters verses by page start/end and a stray extra page
-    // would show nothing.
-    const verseNumber = pending.cursor.verse.verseNumber;
-    const pages: PageBreakdown = {
-      totalPages: 1,
-      currentPage: 1,
-      pages: [{ pageNumber: 1, startVerse: verseNumber, endVerse: verseNumber }],
-      useWideWidth: measured?.useWideWidth ?? false,
-    };
-    this.verseCursor = { ...pending.cursor, committed: { itemId: pending.itemId, useWideWidth: pages.useWideWidth } };
-    this._pushToOverlay(this._buildStepItem(pending.cursor, pending.itemId, pages));
-    this.emitState();
-  }
-
-  /** Step back onto the planned pages. No measurement needed: the pages were measured when the item was added. */
+  /** Step back onto the planned pages (already measured when the item was added). */
   _returnToPlannedPage(page: number): void {
     if (!this.active) return;
     this.verseCursor = null;
@@ -542,58 +489,42 @@ export class LowerThirdService {
   }
 
   /**
-   * The one-verse item that goes to the overlay for an Extra Verse.
+   * The item the overlay should be showing right now: the Extra Verse when stepped out, otherwise the
+   * active copy. Also what a reconnecting overlay is sent (Req 4.25).
    *
-   * Its id is `<activeId>:step:<n>`, NOT the active item's id. `reportPages` writes a result into the
-   * active item whenever ids match, so reusing the id would overwrite the planned page breakdown with
-   * this one-verse result and break the return path.
+   * The Extra Verse is a one-verse item with its own reference, so the reference line and the verse always
+   * arrive together (correctness property 12). Its id is `<activeId>:step:<side><n>`, NOT the active
+   * item's id, so nothing that keys on item id can confuse the Extra Verse with the planned item it
+   * stands in for. It uses the planned item's plate width and a single page covering just this verse.
    */
-  _buildStepItem(cursor: VerseCursor, itemId: string, pages: PageBreakdown | null): LowerThirdItem {
-    const active = this.active!;
+  _buildOverlayItem(): LowerThirdItem | null {
+    const active = this.active;
+    const cursor = this.verseCursor;
+    if (!active || !cursor) return active;
     const reference = this._cursorReference(cursor);
+    const verseNumber = cursor.verse.verseNumber;
     return {
       ...active,
-      id: itemId,
+      id: `${active.id}:step:${cursor.side}${cursor.steps}`,
       content: {
         reference,
         formattedReference: formatStepReference(reference),
-        verses: [{ verseNumber: cursor.verse.verseNumber, text: cursor.verse.text }],
+        verses: [{ verseNumber, text: cursor.verse.text }],
       },
-      pages,
+      pages: {
+        totalPages: 1,
+        currentPage: 1,
+        pages: [{ pageNumber: 1, startVerse: verseNumber, endVerse: verseNumber }],
+        useWideWidth: active.pages?.useWideWidth ?? false,
+      },
     };
-  }
-
-  /** The item the overlay should be showing right now (Extra Verse if stepped out, otherwise the active copy). */
-  _buildOverlayItem(): LowerThirdItem | null {
-    const cursor = this.verseCursor;
-    if (!this.active || !cursor?.committed) return this.active;
-    const verseNumber = cursor.verse.verseNumber;
-    const pages: PageBreakdown = {
-      totalPages: 1,
-      currentPage: 1,
-      pages: [{ pageNumber: 1, startVerse: verseNumber, endVerse: verseNumber }],
-      useWideWidth: cursor.committed.useWideWidth,
-    };
-    return this._buildStepItem(cursor, cursor.committed.itemId, pages);
-  }
-
-  _stepItemId(token: number): string {
-    return `${this.active?.id ?? "none"}:step:${token}`;
   }
 
   private _cursorReference(cursor: VerseCursor): ScriptureReference {
     return { bookId: cursor.verse.bookId, chapter: cursor.verse.chapter, verse: cursor.verse.verseNumber };
   }
 
-  /** Cancel a step waiting on a measurement. Anything that changes what is on air must call this (Req 4.22). */
-  _cancelPendingStep(): void {
-    if (!this.pendingStep) return;
-    clearTimeout(this.pendingStep.timer);
-    this.pendingStep = null;
-  }
-
   private _resetVerseStep(): void {
-    this._cancelPendingStep();
     this.verseCursor = null;
   }
 
@@ -681,12 +612,6 @@ export class LowerThirdService {
   // ── Measurement ───────────────────────────────────────────────────────────
 
   reportPages(itemId: string, pages: PageBreakdown): void {
-    // A pending Verse Step is waiting for exactly this result. Checked first because the step's item id is
-    // never in the library, so falling through would silently drop the result and leave the lock held.
-    if (this.pendingStep && this.pendingStep.itemId === itemId) {
-      this._commitStep(this.pendingStep.token, pages);
-      return;
-    }
     this.clearMeasurementTimeout(itemId);
     const item = this.library.find((item) => item.id === itemId);
     if (item) {
@@ -769,9 +694,7 @@ export class LowerThirdService {
   }
 
   isTransitionLocked(): boolean {
-    // A pending Verse Step counts as locked so the dashboard disables its controls while the overlay
-    // measures, and so activate/dismiss/page commands cannot slip in between the tap and the push-up.
-    return this.phase === "showing" || this.phase === "dismissing" || this.pendingStep !== null;
+    return this.phase === "showing" || this.phase === "dismissing";
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -785,7 +708,6 @@ export class LowerThirdService {
     }
     for (const timer of this.measurementTimers.values()) clearTimeout(timer);
     this.measurementTimers.clear();
-    this._cancelPendingStep();
   }
 
   // ── Private ───────────────────────────────────────────────────────────────
@@ -1024,8 +946,6 @@ export class LowerThirdService {
     this.autoDismissTimer = setTimeout(() => {
       this.autoDismissTimer = null;
       this.autoDismissAt = null;
-      // A step still waiting on a measurement must not push over the dismissal that is starting.
-      this._cancelPendingStep();
       this.phase = "dismissing";
       this.startFallbackTimer();
       this.sendToOverlay?.("sto:lower-third:dismiss", {});
