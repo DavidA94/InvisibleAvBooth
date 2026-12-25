@@ -300,5 +300,8 @@ _Rationale: when the pastor reads a verse just before or after the prepared pass
 - [x] 81. Fix push-up overshoot/jump when the plate width changes (Req 6.17): apply the incoming width BEFORE measuring the outgoing text's travel distance. Real-browser Playwright test `overlay-push-up-animation.spec.ts` (shared `support/routes/overlay.ts` and verse fixtures) samples every frame of narrow-to-wide, wide-to-narrow and a same-width control; verified it fails with the old order. Documented the existing push-up speed behavior in design.md.
   - _Requirements: 6.17_
 
+- [x] 82. Simplify Verse Stepping: stop re-measuring Extra Verses (Req 4.22, 7.10 withdrawn, Risk 11, per David). A step is one synchronous change using the planned item's plate width: removed the measurement round trip, the pending-step lock, `VERSE_STEP_MEASURE_TIMEOUT_MS` and the cancel-pending paths from `LowerThirdService`; rewrote the affected unit and integration tests. A width animation for push-ups that was tried for this was discarded (not needed once stepping never changes the plate width).
+  - _Requirements: 4.22, 7.10_
+
 - [ ] 79. Manual verification with David using the design reference checklist (Esther 8:9, John 11:35, chapter and book boundaries, Psalm titles, thumb test against Dismiss and close, two tablets); record findings and any tuning (strip widths, stack threshold) in design.md.
   - _Requirements: 4, 5, 6_
