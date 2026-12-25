@@ -188,7 +188,36 @@ When `FACEBOOK_CONFIG_ID` is set, "Connect Facebook Page" uses it. "Connect My P
    FACEBOOK_APP_SECRET=<your app secret>
    ```
 
-> **Development mode:** Only app admins and test users (added under **App Roles** in the dashboard) can use the app's permissions. For production use with other Facebook accounts, submit permissions for App Review and switch the app to "Live" mode.
+> **Development mode:** Only app admins, developers and testers (added under **App Roles** in the dashboard) can use the app's permissions. Anything the app creates while in Development mode, **including live streams, is visible only to those people.** Nobody else, including your congregation, can see it. Switch the app to Live mode (see [Publish the Facebook app](#publish-the-facebook-app) below) before you rely on it.
+
+### Publish the Facebook app
+
+Publishing means clicking **Publish** in the App Dashboard. Meta checks the app settings first, and one check in particular is easy to fail.
+
+**Fill in these in App Settings → Basic before you publish:**
+
+- App domains (the domain that hosts your policy pages)
+- Privacy policy URL
+- Terms of Service URL
+- User data deletion: a "Data deletion instructions URL" that points to a page explaining how to delete data
+- App icon, category, and contact email (use the same email shown on your policy page)
+
+**The privacy policy must be a plain, static HTML page.** Do not serve it from PHP, a JavaScript app, or any page that builds its content when requested.
+
+- What we saw (December 2026): Publish failed with `1540040 – Invalid Privacy Policy URL` even though the page loaded in a browser, Meta's crawler fetched it with HTTP 200, and Meta's Sharing Debugger showed no problems. The page was a `.php` file that printed today's date. The same text saved as a static `privacy-policy.html` at a URL Meta had never seen made Publish succeed.
+- What we don't know: we changed two things at once (dynamic to static, and a new URL), so we haven't isolated which one mattered. If Publish fails the same way, do both.
+- Write the "Last updated" date by hand. Don't generate it.
+
+**Make the policy match what the app does.** Meta reviews it against the app. This app stores platform access tokens (encrypted) and sets a sign-in cookie on the machine that hosts it, so the policy must not claim otherwise. It should also say what each permission is used for, and give working deletion steps: Disconnect under Admin → Platforms, then revoke the app in Facebook's settings (and Google's for YouTube).
+
+**If Publish fails with "Invalid Privacy Policy URL":**
+
+1. Open the [Sharing Debugger](https://developers.facebook.com/tools/debug/sharing/), enter the policy URL, and use Scrape Again. Check for a response code other than 200.
+2. Check your host's access log for Meta's crawler (`facebookexternalhit` or `meta-externalagent`). Shared hosts with ModSecurity can block it.
+3. Serve the same text as a static `.html` file at a new URL, put that URL in the field, click **Save changes**, and publish again.
+4. The dashboard hides the real error. To see the code, open the browser dev tools (F12) → Network tab, click Publish, and read the Response of the failing request.
+
+**App Review is not required** while only people who have a role on the app use it ([Meta's access levels doc](https://developers.facebook.com/docs/graph-api/overview/access-levels)). Every person who connects Facebook through this system needs a role under **App Roles**. After publishing, start a test stream and confirm someone without a role on the app can watch it.
 
 ---
 
@@ -248,7 +277,7 @@ APP_URL=https://your-public-domain.com/oauth
 With a relay in place, you can publish both apps to eliminate testing-mode limitations:
 
 - **YouTube:** Google Cloud Console → OAuth consent screen → **Publish App**. For the `youtube` scope, Google's verification is relatively lightweight — a brief review of your app's purpose and privacy policy.
-- **Facebook:** Meta Developer Dashboard → App Review → switch the app from "Development" to "Live" mode. Ensure your permissions have been approved first.
+- **Facebook:** Meta Developer Dashboard → Publish. Follow [Publish the Facebook app](#publish-the-facebook-app) in step 6 first, especially the static privacy policy page. Until the app is published, nobody without a role on it can see your Facebook streams.
 
 Once published, YouTube refresh tokens persist indefinitely (no more 7-day expiry) and Facebook OAuth works for any authorized user.
 
