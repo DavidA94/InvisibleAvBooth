@@ -730,9 +730,8 @@ describe("CameraWidget", () => {
       it("puts the presets beside the joystick, and the zoom slider beside the video and joystick but not in the header row", () => {
         render(<CameraWidget />);
         const controls = screen.getByTestId(TEST_ID_CAMERA_CONTROLS);
-        const pad = controls.querySelector(".camera-stacked-pad")!;
-        expect(pad.contains(screen.getByTestId(TEST_ID_PTZ_JOYSTICK))).toBe(true);
-        expect(pad.contains(screen.getByRole("group", { name: "Presets" }))).toBe(true);
+        expect(controls.querySelector(".camera-stacked-joystick")!.contains(screen.getByTestId(TEST_ID_PTZ_JOYSTICK))).toBe(true);
+        expect(controls.querySelector(".camera-stacked-presets")!.contains(screen.getByRole("group", { name: "Presets" }))).toBe(true);
         const body = controls.querySelector(".camera-stacked-body")!;
         expect(body.contains(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER))).toBe(true);
         expect(body.contains(screen.getByTestId(TEST_ID_CAMERA_PREVIEW))).toBe(true);

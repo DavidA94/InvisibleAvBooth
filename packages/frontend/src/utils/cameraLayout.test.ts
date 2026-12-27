@@ -4,6 +4,9 @@ import {
   computeCameraLayout,
   extrasBlockRem,
   JOYSTICK_MAX_REM,
+  JOYSTICK_REM,
+  SELECTOR_HEIGHT_REM,
+  PRESET_BUTTON_REM,
   JOYSTICK_MIN_REM,
   MODAL_JOYSTICK_REM,
   SIDE_COLUMN_MIN_REM,
@@ -29,21 +32,21 @@ const layout = (overrides: Partial<CameraLayoutInput>) => computeCameraLayout({ 
 describe("computeCameraLayout: which layout", () => {
   // Content-area sizes (rem) of real widgets on a 16px root: a widget's content is its cell size minus the title bar and padding.
   it.each`
-    scenario                                               | widthRem | heightRem | extrasRem       | expected
-    ${"3x2 widget (the minimum)"}                          | ${21.75} | ${11}     | ${0}            | ${"compact"}
-    ${"3x3 widget (372x372)"}                              | ${21.75} | ${19.25}  | ${0}            | ${"compact"}
-    ${"3x4 widget, volunteer"}                             | ${21.75} | ${27.25}  | ${0}            | ${"stacked"}
-    ${"3x4 widget, admin"}                                 | ${21.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"compact"}
-    ${"3x5 widget, admin"}                                 | ${21.75} | ${35.25}  | ${ADMIN_EXTRAS} | ${"stacked"}
-    ${"4x3 widget (500x372)"}                              | ${29.75} | ${19.25}  | ${0}            | ${"compact"}
-    ${"5x4 widget (narrower than 6 columns)"}              | ${38}    | ${27.25}  | ${0}            | ${"stacked"}
-    ${"6x4 widget (756x500), volunteer"}                   | ${45.75} | ${27.25}  | ${0}            | ${"wide"}
-    ${"6x5 widget"}                                        | ${45.75} | ${35.25}  | ${0}            | ${"wide"}
-    ${"6x4 widget, admin (extras are in the side column)"} | ${45.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"wide"}
-    ${"11x7 widget (1396x884)"}                            | ${85.5}  | ${52.25}  | ${0}            | ${"wide"}
-    ${"portrait tablet 4x4"}                               | ${24.25} | ${24.25}  | ${0}            | ${"stacked"}
-    ${"portrait tablet 4x6"}                               | ${24.25} | ${35.25}  | ${0}            | ${"stacked"}
-    ${"near-square area, tall enough"}                     | ${32}    | ${30}     | ${0}            | ${"stacked"}
+    scenario                                                          | widthRem | heightRem | extrasRem       | expected
+    ${"3x2 widget (the minimum)"}                                     | ${21.75} | ${11}     | ${0}            | ${"compact"}
+    ${"3x3 widget (372x372)"}                                         | ${21.75} | ${19.25}  | ${0}            | ${"compact"}
+    ${"3x4 widget, volunteer"}                                        | ${21.75} | ${27.25}  | ${0}            | ${"stacked"}
+    ${"3x4 widget, admin"}                                            | ${21.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"compact"}
+    ${"3x5 widget, admin"}                                            | ${21.75} | ${35.25}  | ${ADMIN_EXTRAS} | ${"stacked"}
+    ${"4x3 widget (500x372)"}                                         | ${29.75} | ${19.25}  | ${0}            | ${"compact"}
+    ${"5x4 widget (narrower than 6 columns)"}                         | ${38}    | ${27.25}  | ${0}            | ${"stacked"}
+    ${"6x4 widget (756x500), volunteer"}                              | ${45.75} | ${27.25}  | ${0}            | ${"wide"}
+    ${"6x5 widget"}                                                   | ${45.75} | ${35.25}  | ${0}            | ${"wide"}
+    ${"6x4 widget, admin (extras are in the side column)"}            | ${45.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"wide"}
+    ${"11x7 widget (1396x884)"}                                       | ${85.5}  | ${52.25}  | ${0}            | ${"wide"}
+    ${"square 24x24 area: too short for video, joystick and presets"} | ${24.25} | ${24.25}  | ${0}            | ${"compact"}
+    ${"portrait tablet 4x6"}                                          | ${24.25} | ${35.25}  | ${0}            | ${"stacked"}
+    ${"near-square area, tall enough"}                                | ${32}    | ${30}     | ${0}            | ${"stacked"}
   `("$scenario is $expected", ({ widthRem, heightRem, extrasRem, expected }) => {
     expect(layout({ widthRem, heightRem, extrasRem }).mode).toBe(expected);
   });
@@ -191,8 +194,11 @@ describe("computeCameraLayout: joystick size", () => {
 
   it("is null when there is no joystick, and outside the wide layout", () => {
     expect(layout({ widthRem: 45.75, heightRem: 27.25, hasJoystick: false }).joystickRem).toBeNull();
-    expect(layout({ widthRem: 21.75, heightRem: 27.25 }).joystickRem).toBeNull(); // stacked
     expect(layout({ widthRem: 21.75, heightRem: 15 }).joystickRem).toBeNull(); // compact
+  });
+
+  it("is the standard size in the stacked layout when the joystick is above the presets (3 columns)", () => {
+    expect(layout({ widthRem: 21.75, heightRem: 27.25 }).joystickRem).toBe(JOYSTICK_REM);
   });
 
   it("is always within its limits when the layout is wide (property)", () => {
@@ -232,5 +238,47 @@ describe("extrasBlockRem", () => {
     const three = extrasBlockRem({ focus: false, toggleCount: 3 });
     expect(two).toBe(one);
     expect(three).toBeGreaterThan(two);
+  });
+});
+
+describe("computeCameraLayout: the stacked pad (presets and joystick)", () => {
+  const stackedBase = { heightRem: 35.25, presetCount: 6 };
+
+  it("puts the joystick above the presets at 3 columns wide, where side by side is too cramped", () => {
+    const result = layout({ ...stackedBase, widthRem: 21.75 });
+    expect(result.mode).toBe("stacked");
+    expect(result.stackedPad).toBe("over");
+    expect(result.joystickRem).toBe(JOYSTICK_REM);
+  });
+
+  it("3 columns wide needs height for a video, the joystick and one row of presets, else it is compact", () => {
+    const minimumHeight = SELECTOR_HEIGHT_REM + ROW_GAP_REM + (MIN_VIDEO_WIDTH_REM * 9) / 16 + ROW_GAP_REM + JOYSTICK_REM + ROW_GAP_REM + PRESET_BUTTON_REM;
+    expect(layout({ widthRem: 21.75, heightRem: minimumHeight + 0.05, presetCount: 6 }).mode).toBe("stacked");
+    expect(layout({ widthRem: 21.75, heightRem: minimumHeight - 0.05, presetCount: 6 }).mode).toBe("compact");
+  });
+
+  it("puts the presets beside the joystick from 4 columns wide, with the joystick half the width less the gap", () => {
+    const four = layout({ ...stackedBase, widthRem: 29.75 });
+    expect(four.stackedPad).toBe("beside");
+    expect(four.joystickRem).toBeCloseTo((29.75 - (ZOOM_COLUMN_REM + ROW_GAP_REM) - WIDE_PAD_GAP_REM) / 2, 5);
+  });
+
+  it("5 columns wide follows the same rule: a larger joystick and a somewhat smaller video than the width would allow", () => {
+    const five = layout({ ...stackedBase, widthRem: 38 });
+    const mainRem = 38 - (ZOOM_COLUMN_REM + ROW_GAP_REM);
+    expect(five.stackedPad).toBe("beside");
+    expect(five.joystickRem).toBeCloseTo((mainRem - WIDE_PAD_GAP_REM) / 2, 5);
+    expect(five.videoMaxWidthRem!).toBeLessThan(mainRem);
+    expect(five.videoMaxWidthRem!).toBeGreaterThanOrEqual(0.7 * mainRem - 1e-9);
+  });
+
+  it("keeps the standard joystick when the height does not allow a bigger one without shrinking the video too much", () => {
+    const short = layout({ widthRem: 38, heightRem: 27.25, presetCount: 6 });
+    expect(short.stackedPad).toBe("beside");
+    expect(short.joystickRem).toBe(JOYSTICK_REM);
+  });
+
+  it("the joystick is never larger than its maximum", () => {
+    expect(layout({ widthRem: 45, heightRem: 80, presetCount: 6 }).joystickRem ?? 0).toBeLessThanOrEqual(JOYSTICK_MAX_REM);
   });
 });

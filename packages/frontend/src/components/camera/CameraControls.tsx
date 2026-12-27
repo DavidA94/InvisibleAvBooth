@@ -4,7 +4,7 @@ import { searchOutline } from "ionicons/icons";
 import { PtzJoystick } from "./PtzJoystick";
 import type { CameraFeature, CameraPreset } from "@invisible-av-booth/shared";
 import { extrasBlockRem } from "../../utils/cameraLayout";
-import type { CameraLayoutMode } from "../../utils/cameraLayout";
+import type { CameraLayoutMode, StackedPad } from "../../utils/cameraLayout";
 import { Slider } from "@mui/material";
 import {
   TEST_ID_CAMERA_CONTROLS,
@@ -30,6 +30,8 @@ export interface CameraControlsProps {
   videoMaxWidthRem: number;
   /** Joystick diameter in rem for the wide layout (the height left under the video, from `computeCameraLayout`). Null or omitted: the standard size. */
   joystickSizeRem?: number | null;
+  /** Stacked layout: presets beside the joystick, or the joystick above the presets (from `computeCameraLayout`). Omitted: beside. */
+  stackedPad?: StackedPad | null;
   /** Ref to the img element for MJPEG preview */
   imgRef: RefObject<HTMLImageElement | null>;
   /** Preview connection status */
@@ -129,8 +131,8 @@ export function describeCameraSections(
  *  - wide:    row 1 [ video | selector over Reset PTZ (over focus/toggles for admins) ]
  *             row 2 [ presets (2 columns, scroll) | joystick (square, as large as the height left allows) ]
  *             and the zoom slider to the right of both rows, the full height of the widget
- *  - stacked: [ selector | Reset PTZ ] then [ video ; joystick + presets (1 column) ] with zoom spanning those two rows,
- *             then extras.
+ *  - stacked: [ selector | Reset PTZ ] then [ video ; presets (1 column, as tall as what is left) + joystick ] with zoom
+ *             spanning the video and joystick rows, then extras. Narrow (3 columns): the joystick sits above the presets.
  * They are two arrangements in code, not one grid bent two ways: the zoom slider spans different things in each (the
  * whole widget vs. the video and joystick rows), and the presets live in different places (under the joystick vs.
  * beside it), which one grid cannot express without cross-row spanning that stretches neighbouring rows.
@@ -142,6 +144,7 @@ export function CameraControls({
   layout,
   videoMaxWidthRem,
   joystickSizeRem = null,
+  stackedPad = null,
   imgRef,
   previewStatus,
   connected,
@@ -386,6 +389,9 @@ export function CameraControls({
     );
   }
 
+  // Which parts share the area under the video decides the grid areas (see the stacked section of shared.css).
+  const padKind = joystick && presetList ? (stackedPad ?? "beside") : joystick ? "joystick-only" : presetList ? "presets-only" : "video-only";
+
   return (
     <div className="camera-layout" data-testid={TEST_ID_CAMERA_CONTROLS} data-layout="stacked" style={layoutStyle}>
       {(selector || resetButton) && (
@@ -395,17 +401,11 @@ export function CameraControls({
           {resetHint}
         </div>
       )}
-      <div className="camera-stacked-body" data-zoom={hasZoom ? "present" : "absent"}>
-        <div className="camera-stacked-main">
-          {video}
-          {(joystick || presetList) && (
-            <div className="camera-stacked-pad">
-              {joystick}
-              {presetList}
-            </div>
-          )}
-        </div>
-        {zoomSlider}
+      <div className="camera-stacked-body" data-pad={padKind} data-zoom={hasZoom ? "present" : "absent"}>
+        <div className="camera-stacked-video">{video}</div>
+        {presetList && <div className="camera-stacked-presets">{presetList}</div>}
+        {joystick && <div className="camera-stacked-joystick">{joystick}</div>}
+        {zoomSlider && <div className="camera-stacked-zoom">{zoomSlider}</div>}
       </div>
       {extras}
     </div>

@@ -311,5 +311,5 @@ _Rationale and measurements: design.md "Camera Layout and Joystick Response (rev
   - _Requirements: 4.4, 4.5, 4.7, 5.1, 5.16, 8.1_
 
 - [x] 87. Wide layout from testing on the tablet (David): wide only from 6 grid columns (`WIDE_MIN_WIDTH_REM = 45`; the aspect limit is 1.25 so 6x5 is wide), 1.25rem gap between the presets and the joystick (out of the presets' width) and between the selector and Reset PTZ. Unit and Playwright tests updated.
-- [ ] 86. Mobile (stacked) view: revisit with David after he has used the wide layout.
+- [ ] 86. Mobile (stacked) view: revisit with David after he has used the wide layout. Done so far: from 4 columns the presets (full height left under the video) are left of the joystick, next to the zoom slider, sharing the width equally with a 1.25rem gap (joystick up to half the width, video keeps at least 70% of its width); at 3 columns the joystick is above the presets. The stacked body is a CSS grid with named areas.
   - _Requirements: 4.4_

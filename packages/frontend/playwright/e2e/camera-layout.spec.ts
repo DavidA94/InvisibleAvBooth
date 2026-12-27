@@ -313,17 +313,21 @@ test.describe("stacked layout: phone in portrait", () => {
     await expectNothingScrolls(controls);
   });
 
-  test("the presets are ONE column beside the joystick, the same height as it, and scroll", async ({ page }) => {
-    await openCameraWidget(page, { colSpan: 3, rowSpan: 5, role: "AvVolunteer", cameras: [cameraStatePayload({ presets: manyPresets() })] });
+  test("4 columns wide: the presets are ONE column left of the joystick, and scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1400 }); // a portrait tablet: the grid has 7 columns, so a widget can be 4 or 5 wide
+    await openCameraWidget(page, { colSpan: 4, rowSpan: 5, role: "AvVolunteer", cameras: [cameraStatePayload({ presets: manyPresets() })] });
     const rem = await rootRem(page);
     const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
     const joystick = await expectJoystick(controls, rem);
     const presets = await box(controls.getByTestId(TEST_ID_CAMERA_PRESETS));
 
-    // Beside the joystick (to its right), the same height, top-aligned.
-    expect(presets.x).toBeGreaterThanOrEqual(right(joystick) - 1);
-    expect(Math.abs(presets.height - joystick.height)).toBeLessThanOrEqual(2);
+    // Beside the joystick (to its left, so the joystick is next to the zoom slider), the same height, top-aligned, with the wider gap.
+    expect(joystick.x).toBeGreaterThanOrEqual(right(presets) - 1);
+    expect(joystick.x - right(presets)).toBeGreaterThanOrEqual(1.2 * rem);
     expect(Math.abs(presets.y - joystick.y)).toBeLessThanOrEqual(2);
+    // The presets may take the full height: at least the joystick's, and down to the bottom of the widget.
+    expect(presets.height).toBeGreaterThanOrEqual(joystick.height - 2);
+    expect(Math.abs(bottom(presets) - bottom(await box(controls)))).toBeLessThanOrEqual(3);
 
     // One column: every visible button starts at the same x.
     const buttons = controls.getByTestId(TEST_ID_CAMERA_PRESETS).getByRole("button");
@@ -331,7 +335,7 @@ test.describe("stacked layout: phone in portrait", () => {
     for (let index = 0; index < 3; index++) xs.add(Math.round((await box(buttons.nth(index))).x));
     expect(xs.size).toBe(1);
 
-    // Ten presets do not fit in the joystick's height: the box scrolls, and the last one is reachable.
+    // Ten presets do not fit in the height of the box: it scrolls, and the last one is reachable.
     expect(await presetsScroll(controls)).toBe(true);
     const last = buttons.filter({ hasText: "Preset 10" });
     await last.scrollIntoViewIfNeeded();
@@ -339,8 +343,48 @@ test.describe("stacked layout: phone in portrait", () => {
     await expectNothingScrolls(controls);
   });
 
+  test("3 columns wide: the joystick is above the presets, which are two columns across the width and scroll", async ({ page }) => {
+    await openCameraWidget(page, { colSpan: 3, rowSpan: 5, role: "AvVolunteer", cameras: [cameraStatePayload({ presets: manyPresets() })] });
+    const rem = await rootRem(page);
+    await expect(widget(page)).toHaveAttribute("data-layout", "stacked");
+    const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
+    const video = await box(controls.getByTestId(TEST_ID_CAMERA_PREVIEW));
+    const joystick = await expectJoystick(controls, rem);
+    const presets = await box(controls.getByTestId(TEST_ID_CAMERA_PRESETS));
+    const zoom = await box(controls.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER));
+
+    expect(joystick.y).toBeGreaterThanOrEqual(bottom(video) - 1); // under the video
+    expect(presets.y).toBeGreaterThanOrEqual(bottom(joystick) - 1); // and the presets under the joystick
+    expect(presets.width).toBeGreaterThanOrEqual(joystick.width + 2.75 * rem); // across the width, under the zoom slider too
+    expect(bottom(zoom)).toBeLessThanOrEqual(bottom(joystick) + 2); // the zoom slider ends with the joystick row
+    await expectPresetsUsable(controls, rem, 3);
+    expect(await presetsScroll(controls)).toBe(true);
+    await expectNoOverlap(controls);
+    await expectNothingScrolls(controls);
+  });
+
+  test("5 columns wide: the presets and the joystick each take half the width (less the gap) and the joystick is large", async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1400 }); // a portrait tablet: the grid has 7 columns, so a widget can be 4 or 5 wide
+    await openCameraWidget(page, { colSpan: 5, rowSpan: 5, role: "AvVolunteer", cameras: [cameraStatePayload({ presets: manyPresets() })] });
+    const rem = await rootRem(page);
+    const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
+    const joystick = await expectJoystick(controls, rem);
+    const presets = await box(controls.getByTestId(TEST_ID_CAMERA_PRESETS));
+    const video = await box(controls.getByTestId(TEST_ID_CAMERA_PREVIEW));
+    const zoom = await box(controls.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER));
+
+    expect(joystick.width).toBeGreaterThanOrEqual(15 * rem); // about half of the 34rem beside the zoom slider, less the gap
+    expect(Math.abs(joystick.width - (presets.width + 0.5 * rem))).toBeLessThanOrEqual(1.5 * rem); // the two halves match
+    expect(video.width).toBeLessThan(zoom.x - 0.75 * rem - (await box(controls)).x); // the video is a little narrower than the full width
+    expect(video.width).toBeGreaterThanOrEqual(0.7 * (zoom.x - 0.75 * rem - (await box(controls)).x) - 2);
+    await expectNoOverlap(controls);
+    await expectNothingScrolls(controls);
+  });
+
   test("the zoom slider spans the video and the joystick, but not the top row", async ({ page }) => {
-    await openCameraWidget(page, { colSpan: 3, rowSpan: 4, role: "AvVolunteer" });
+    await page.setViewportSize({ width: 820, height: 1400 }); // a portrait tablet: the grid has 7 columns, so a widget can be 4 or 5 wide
+    await openCameraWidget(page, { colSpan: 4, rowSpan: 4, role: "AvVolunteer" });
+    const rem = await rootRem(page);
     const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
     const zoom = await box(controls.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER));
     const video = await box(controls.getByTestId(TEST_ID_CAMERA_PREVIEW));
@@ -352,6 +396,7 @@ test.describe("stacked layout: phone in portrait", () => {
     expect(Math.abs(bottom(zoom) - bottom(joystick))).toBeLessThanOrEqual(2); // ends at the bottom of the joystick
     expect(zoom.y).toBeGreaterThanOrEqual(Math.max(bottom(selector), bottom(reset)) - 1); // not up beside the selector / Reset PTZ
     expect(zoom.x).toBeGreaterThanOrEqual(right(video) - 1); // at the right of the video
+    expect(zoom.x - right(joystick)).toBeLessThanOrEqual(1.5 * rem); // the joystick is right next to the zoom slider
   });
 
   test("a tall widget fits everything, including an administrator's extras, with no modal", async ({ page }) => {
@@ -361,7 +406,7 @@ test.describe("stacked layout: phone in portrait", () => {
     const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
     const video = await box(page.getByTestId(TEST_ID_CAMERA_PREVIEW));
     expect(video.width).toBeGreaterThanOrEqual(11 * rem - 1);
-    await expectPresetsUsable(controls, rem);
+    await expectPresetsUsable(controls, rem, 2); // joystick above the presets at 3 columns: one row of two is guaranteed, the rest scroll
     await expectJoystick(controls, rem);
     await expect(controls.getByTestId(TEST_ID_CAMERA_FOCUS_SLIDER)).toBeVisible();
     await expectNoOverlap(controls);

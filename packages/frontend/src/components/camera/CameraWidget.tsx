@@ -259,7 +259,13 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
               )}
             </div>
           ) : (
-            <CameraControls {...controlProps} layout={layout.mode} videoMaxWidthRem={layout.videoMaxWidthRem ?? 0} joystickSizeRem={layout.joystickRem} />
+            <CameraControls
+              {...controlProps}
+              layout={layout.mode}
+              videoMaxWidthRem={layout.videoMaxWidthRem ?? 0}
+              joystickSizeRem={layout.joystickRem}
+              stackedPad={layout.stackedPad}
+            />
           )}
         </div>
       </WidgetContainer>

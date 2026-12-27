@@ -1301,7 +1301,8 @@
 .camera-layout[data-layout="stacked"] {
   display: flex;
   flex-direction: column;
-  max-height: 100%;
+  height: 100%;
+  gap: var(--space-control-gap);
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -1322,44 +1323,156 @@
   flex: 1 1 100%;
 }
 
-/* Video + joystick rows on the left, the zoom slider spanning both on the right (but not the header row above). */
+/*
+ * The area under the header: a grid with named areas, because the arrangement changes with the width (utils/cameraLayout.ts):
+ *   beside (4+ columns)   video over [ presets | joystick ], the presets as tall as what is left under the video
+ *   over   (3 columns)    video, then the joystick, then the presets (two columns) across the width
+ * and the zoom slider beside the video and the joystick rows, never up beside the header or down beside the extra presets.
+ * Row sizes come from --camera-joystick-size (the joystick's diameter). Where the height is not bounded (the modal) the
+ * flexible row collapses and the layout is as tall as its content.
+ */
 .camera-stacked-body {
+  --pad-size: var(--camera-joystick-size, 11rem);
+  flex: 1 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-control-gap);
+  /* No row gap: an empty flexible row would still add one and push the layout past the bottom. The video's own
+     bottom padding is the gap under it, and the "over" presets are inset from their cell's top. */
+  column-gap: var(--space-control-gap);
+  row-gap: 0;
   align-items: stretch;
+  min-height: 0;
 }
 
-.camera-stacked-body[data-zoom="present"] {
-  grid-template-columns: minmax(0, 1fr) 2.75rem;
-}
-
-.camera-stacked-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-control-gap);
+.camera-stacked-video {
+  grid-area: video;
   min-width: 0;
+  padding-bottom: var(--space-control-gap);
 }
 
-/* Joystick with a single column of presets beside it, the same height as the joystick; the list scrolls. */
-.camera-stacked-pad {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-control-gap);
+/* The presets list is positioned inside its cell so its (possibly long) content never sets the cell's height: the video and
+   the joystick are sized first and the presets scroll in what is left (Req 8.1). */
+.camera-stacked-presets {
+  grid-area: presets;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
 }
 
-.camera-stacked-pad .camera-controls-presets {
-  flex: 1 1 5.5rem;
-  min-width: 5.5rem;
-  height: 11rem; /* the joystick's height (JOYSTICK_REM) */
+.camera-stacked-presets .camera-controls-presets {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   overflow-y: auto;
 }
 
-.camera-stacked-pad .camera-preset-btn {
+.camera-stacked-presets .camera-preset-btn {
   flex: none;
+}
+
+.camera-stacked-joystick {
+  grid-area: joystick;
+  display: flex;
+  justify-content: center;
+}
+
+.camera-stacked-zoom {
+  grid-area: zoom;
+  display: flex;
+  min-height: 0;
+}
+
+/* Beside: presets (left) and joystick (right, next to the zoom slider) each take half the width; the joystick is centered in its half when the height keeps it smaller than that. The presets get 1.25rem from the joystick (WIDE_PAD_GAP_REM), 0.5rem on top of the grid gap. */
+.camera-stacked-body[data-pad="beside"] {
+  grid-template-columns: minmax(0, 1fr) minmax(var(--pad-size), 1fr);
+  grid-template-rows: auto var(--pad-size) minmax(0, 1fr);
+  grid-template-areas:
+    "video video"
+    "presets joystick"
+    "presets .";
+}
+
+.camera-stacked-body[data-pad="beside"][data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) minmax(var(--pad-size), 1fr) 2.75rem;
+  grid-template-areas:
+    "video video zoom"
+    "presets joystick zoom"
+    "presets . .";
+}
+
+.camera-stacked-body[data-pad="beside"] .camera-stacked-presets .camera-controls-presets {
+  right: 0.5rem;
+}
+
+/* The modal has no bounded height, so the presets row would collapse to its minimum: give it room for a few rows there. */
+.camera-modal-body .camera-stacked-body[data-pad="over"] {
+  --preset-row-min: 9rem;
+}
+
+/* Over: the joystick above the presets, which are two columns across the whole width. */
+.camera-stacked-body[data-pad="over"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--pad-size) minmax(calc(var(--preset-row-min, 2.75rem) + var(--space-control-gap)), 1fr);
+  grid-template-areas:
+    "video"
+    "joystick"
+    "presets";
+}
+
+.camera-stacked-body[data-pad="over"][data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  grid-template-areas:
+    "video zoom"
+    "joystick zoom"
+    "presets presets";
+}
+
+.camera-stacked-body[data-pad="over"] .camera-stacked-presets .camera-controls-presets {
+  top: var(--space-control-gap);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+}
+
+.camera-stacked-body[data-pad="joystick-only"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--pad-size);
+  grid-template-areas:
+    "video"
+    "joystick";
+}
+
+.camera-stacked-body[data-pad="joystick-only"][data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  grid-template-areas:
+    "video zoom"
+    "joystick zoom";
+}
+
+.camera-stacked-body[data-pad="presets-only"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(5.5rem, 1fr);
+  grid-template-areas:
+    "video"
+    "presets";
+}
+
+.camera-stacked-body[data-pad="presets-only"][data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  grid-template-areas:
+    "video zoom"
+    "presets zoom";
+}
+
+.camera-stacked-body[data-pad="video-only"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "video";
+}
+
+.camera-stacked-body[data-pad="video-only"][data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  grid-template-areas: "video zoom";
 }
 
 .camera-pad {

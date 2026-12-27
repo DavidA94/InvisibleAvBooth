@@ -17,8 +17,8 @@
  *        └──────────────┴────────────────────────────┴────┘
  *    The zoom slider runs the full height of the widget, to the right of both rows. An administrator's focus slider
  *    and toggles go in the selector column under Reset PTZ (which scrolls if they do not fit).
- *  - "stacked" (phone, portrait): selector and Reset PTZ share the top row; then the video, and under it the joystick
- *    with a single column of presets (scrolls) beside it; the zoom slider spans the video and joystick rows but not the
+ *  - "stacked" (phone, portrait): selector and Reset PTZ share the top row; then the video, and under it a single
+ *    column of presets (scrolls) with the joystick to its right, next to the zoom slider; the zoom slider spans the video and joystick rows but not the
  *    top row. Focus and toggles (admins) go last.
  *  - "compact": the video alone (tap opens the modal). Only when the controls cannot fit at touch size.
  *
@@ -39,7 +39,15 @@ export interface CameraLayout {
    * standard size (stacked, compact, or no joystick).
    */
   joystickRem: number | null;
+  /**
+   * Stacked layout only: whether the presets sit beside the joystick ("beside", 4 grid columns and wider) or the
+   * joystick sits above the presets ("over", narrower than that, where the two side by side would squeeze both). Null
+   * in the other layouts.
+   */
+  stackedPad: StackedPad | null;
 }
+
+export type StackedPad = "beside" | "over";
 
 export interface CameraLayoutInput {
   widthRem: number;
@@ -74,7 +82,7 @@ export const ZOOM_COLUMN_REM = 2.75;
 export const SIDE_COLUMN_MIN_REM = 12;
 /** Wide layout: two columns of presets, each at least this wide, beside the joystick. */
 export const WIDE_PRESET_COLUMN_MIN_REM = 5.5;
-/** Wide layout: the gap between the presets and the joystick, a little more than the usual control gap so a thumb on the joystick does not land on a preset. It comes out of the presets' width. */
+/** Wide and stacked layouts: the gap between the presets and the joystick, a little more than the usual control gap so a thumb on the joystick does not land on a preset. It comes out of the presets' width. */
 export const WIDE_PAD_GAP_REM = 1.25;
 /** One preset button row (2.75rem) and the gap between rows. */
 export const PRESET_BUTTON_REM = 2.75;
@@ -102,6 +110,18 @@ export const MAX_VIDEO_WIDTH_REM = 60;
 export const WIDE_MIN_WIDTH_REM = 45;
 /** Wide needs to be clearly landscape; a near-square area stacks instead. */
 export const WIDE_MIN_ASPECT = 1.25;
+/**
+ * Stacked: from this content width the presets go beside the joystick (a widget 4 grid columns wide has 29.75rem of
+ * content, 3 columns 21.75rem); narrower, the joystick goes above the presets. Chosen with David on the tablet: at 3
+ * columns the two side by side are too cramped.
+ */
+export const STACKED_BESIDE_MIN_WIDTH_REM = 26;
+/**
+ * Stacked, presets beside the joystick: the joystick and the presets share the width, the joystick taking half of it
+ * (less the gap) as long as the video can keep this fraction of the width it would have with the standard joystick.
+ * It never goes below JOYSTICK_REM. So 4 and 5 columns follow one rule; it only changes the result for 5.
+ */
+export const STACKED_VIDEO_KEEP_FRACTION = 0.7;
 /** The narrowest stacked layout that is still worth showing, whatever else is on screen. */
 export const STACKED_MIN_WIDTH_REM = 16;
 /** With no height to go on (the modal), at least this wide counts as landscape-sized. A phone in portrait is far narrower. */
@@ -115,13 +135,6 @@ export function extrasBlockRem(parts: { focus: boolean; toggleCount: number }): 
   const toggleRows = parts.toggleCount > 0 ? Math.ceil(parts.toggleCount / TOGGLES_PER_ROW) * TOGGLE_ROW_REM : 0;
   if (focusRow === 0 && toggleRows === 0) return 0;
   return ROW_GAP_REM + focusRow + (focusRow > 0 && toggleRows > 0 ? EXTRAS_GAP_REM : 0) + toggleRows;
-}
-
-/** Height of the row that holds the joystick and the preset column in the stacked layout (zero with neither). */
-function stackedPadRowRem(input: CameraLayoutInput): number {
-  if (input.hasJoystick) return JOYSTICK_REM;
-  if (input.presetCount > 0) return Math.min(JOYSTICK_REM, input.presetCount * (PRESET_BUTTON_REM + PRESET_GAP_REM));
-  return 0;
 }
 
 export function computeCameraLayout(input: CameraLayoutInput): CameraLayout {
@@ -148,23 +161,44 @@ export function computeCameraLayout(input: CameraLayoutInput): CameraLayout {
     // The joystick takes the height left under the video, as large as that allows.
     const leftoverRem = heightRem === null ? MODAL_JOYSTICK_REM : heightRem - (videoRem * 9) / 16 - ROW_GAP_REM;
     const joystickRem = input.hasJoystick ? Math.max(JOYSTICK_MIN_REM, Math.min(leftoverRem, JOYSTICK_MAX_REM, joystickMaxByWidthRem)) : null;
-    return { mode: "wide", videoMaxWidthRem: videoRem, joystickRem };
+    return { mode: "wide", videoMaxWidthRem: videoRem, joystickRem, stackedPad: null };
   }
 
-  // ── Stacked: header row, video, joystick + presets row, extras; zoom beside the video and joystick rows ──
+  // ── Stacked: header row, video, joystick + presets, extras; zoom beside the video and joystick rows ──
   const headerRem = SELECTOR_HEIGHT_REM + ROW_GAP_REM;
-  const padRowRem = stackedPadRowRem(input);
-  const belowVideoRem = (padRowRem > 0 ? ROW_GAP_REM + padRowRem : 0) + extrasRem;
+  const hasBoth = input.hasJoystick && hasPresets;
+  const stackedPad: StackedPad = hasBoth && widthRem < STACKED_BESIDE_MIN_WIDTH_REM ? "over" : "beside";
+  const mainRem = widthRem - zoomRem;
+  const stackedVideoByWidthRem = Math.min(mainRem, MAX_VIDEO_WIDTH_REM);
+  // Beside: the joystick takes half the width less the gap, unless that squeezes the video too much for the height.
+  let stackedJoystickRem = JOYSTICK_REM;
+  if (input.hasJoystick && hasPresets && stackedPad === "beside") {
+    const halfRem = (mainRem - WIDE_PAD_GAP_REM) / 2;
+    const heightRoomRem =
+      heightRem === null
+        ? Infinity
+        : heightRem - headerRem - ROW_GAP_REM - extrasRem - (STACKED_VIDEO_KEEP_FRACTION * Math.max(stackedVideoByWidthRem, MIN_VIDEO_WIDTH_REM) * 9) / 16;
+    stackedJoystickRem = Math.max(JOYSTICK_REM, Math.min(halfRem, JOYSTICK_MAX_REM, heightRoomRem));
+  }
+  // What sits below the video: the joystick row (the presets are beside it, or in a row of their own under it), and the extras.
+  const padRowRem = input.hasJoystick ? stackedJoystickRem : hasPresets ? Math.min(JOYSTICK_REM, input.presetCount * (PRESET_BUTTON_REM + PRESET_GAP_REM)) : 0;
+  const presetsRowRem = stackedPad === "over" && hasBoth ? ROW_GAP_REM + PRESET_BUTTON_REM : 0;
+  const belowVideoRem = (padRowRem > 0 ? ROW_GAP_REM + padRowRem : 0) + presetsRowRem + extrasRem;
+  const sideBySideMinRem = input.hasJoystick ? JOYSTICK_REM : 0;
   const stackedMinWidthRem = Math.max(
     STACKED_MIN_WIDTH_REM,
-    (input.hasJoystick ? JOYSTICK_REM : 0) + (input.presetCount > 0 && input.hasJoystick ? ROW_GAP_REM + STACKED_PRESET_COLUMN_MIN_REM : 0) + zoomRem,
+    stackedPad === "beside" ? sideBySideMinRem + (hasBoth ? WIDE_PAD_GAP_REM + STACKED_PRESET_COLUMN_MIN_REM : 0) + zoomRem : JOYSTICK_REM + zoomRem,
   );
   const stackedFits = widthRem >= stackedMinWidthRem && (heightRem === null || heightRem >= headerRem + MIN_VIDEO_HEIGHT_REM + belowVideoRem);
   if (stackedFits) {
-    const byWidth = widthRem - zoomRem;
     const byHeight = heightRem === null ? Infinity : (heightRem - headerRem - belowVideoRem) * VIDEO_ASPECT;
-    return { mode: "stacked", videoMaxWidthRem: Math.max(MIN_VIDEO_WIDTH_REM, Math.min(byWidth, byHeight, MAX_VIDEO_WIDTH_REM)), joystickRem: null };
+    return {
+      mode: "stacked",
+      videoMaxWidthRem: Math.max(MIN_VIDEO_WIDTH_REM, Math.min(stackedVideoByWidthRem, byHeight)),
+      joystickRem: input.hasJoystick ? stackedJoystickRem : null,
+      stackedPad,
+    };
   }
 
-  return { mode: "compact", videoMaxWidthRem: null, joystickRem: null };
+  return { mode: "compact", videoMaxWidthRem: null, joystickRem: null, stackedPad: null };
 }
