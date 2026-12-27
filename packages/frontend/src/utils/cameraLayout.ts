@@ -5,17 +5,26 @@
  * be tested with plain tables. Every size is in rem (steering §10): callers convert the measured px with
  * `pxToRem` at the current root font size, so the same widget picks the same layout on a scaled tablet.
  *
- * The three layouts:
- *  - "wide":    video on the left, a side column (camera selector, joystick, zoom) on the right,
- *               presets and the secondary controls under the video. For landscape space.
- *  - "stacked": one column: selector, video, presets, joystick + zoom, secondary controls. For portrait or
- *               narrow space, including a phone.
+ * The layouts:
+ *  - "wide" (tablet, landscape):
+ *        ┌───────────────────────────┬───────────────┬────┐
+ *        │ VIDEO                     │ camera select │    │   row 1: the video, then the selector with
+ *        │ (first claim on space)    │ Reset PTZ     │ Z  │          Reset PTZ stacked under it
+ *        ├──────────────┬────────────┴───────────────┤ O  │
+ *        │ presets      │       JOYSTICK             │ O  │   row 2: presets in two columns (scroll) take what the
+ *        │ (2 columns)  │  (square, as large as the  │ M  │          joystick leaves; the joystick takes the height
+ *        │              │   leftover height allows)  │    │          left under the video
+ *        └──────────────┴────────────────────────────┴────┘
+ *    The zoom slider runs the full height of the widget, to the right of both rows. An administrator's focus slider
+ *    and toggles go in the selector column under Reset PTZ (which scrolls if they do not fit).
+ *  - "stacked" (phone, portrait): selector and Reset PTZ share the top row; then the video, and under it the joystick
+ *    with a single column of presets (scrolls) beside it; the zoom slider spans the video and joystick rows but not the
+ *    top row. Focus and toggles (admins) go last.
  *  - "compact": the video alone (tap opens the modal). Only when the controls cannot fit at touch size.
  *
- * The rows below are ESTIMATES of fixed row heights, used to decide whether things fit and how wide the video
- * may be. They are checked against the real layout in the Playwright camera specs. If they are a little off,
- * the layout scrolls instead of hiding a control (see `.camera-layout` CSS), so a wrong estimate costs a
- * scrollbar, not a missing preset.
+ * The row sizes below are ESTIMATES of fixed heights, used to decide whether things fit and how wide the video may be.
+ * They are checked against the real layout in the Playwright camera specs. If they are a little off, the layout scrolls
+ * (stacked) or the presets list shrinks (wide) instead of hiding a control.
  */
 
 export type CameraLayoutMode = "compact" | "stacked" | "wide";
@@ -24,6 +33,12 @@ export interface CameraLayout {
   mode: CameraLayoutMode;
   /** Largest width the 16:9 video may take, in rem, so the video and the rows around it fit. Null in compact mode. */
   videoMaxWidthRem: number | null;
+  /**
+   * Diameter of the joystick in rem. In the wide layout it is the height left under the video, as large as that allows
+   * (within a minimum and maximum), so the joystick is as big as the space lets it be. Null when the layout uses the
+   * standard size (stacked, compact, or no joystick).
+   */
+  joystickRem: number | null;
 }
 
 export interface CameraLayoutInput {
@@ -31,37 +46,44 @@ export interface CameraLayoutInput {
   /** Null when the height is not bounded (the modal: its height follows its content). Only the width then decides. */
   heightRem: number | null;
   presetCount: number;
-  /** A joystick and/or zoom slider is shown. */
-  hasPad: boolean;
-  /** Height of the Reset PTZ / focus / toggles block including the gap above it, in rem; 0 when none is shown. See `secondaryBlockRem`. */
-  secondaryRem: number;
+  hasJoystick: boolean;
+  hasZoom: boolean;
+  /** Reset PTZ is shown (VISCA camera with pan or tilt). */
+  hasReset: boolean;
+  /** Height of the focus slider and toggles block (administrators only) including the gap above it, in rem; 0 when not shown. See `extrasBlockRem`. Used by the stacked layout; in the wide layout those controls live in the selector column and scroll. */
+  extrasRem: number;
 }
 
-// ── Fixed row sizes (rem) ────────────────────────────────────────────────────
+// ── Fixed sizes (rem) ────────────────────────────────────────────────────────
 
-/** Camera selector row (2.5rem select + 0.75rem gap). */
-export const SELECTOR_ROW_REM = 3.25;
-/** Joystick diameter. Comfortably above the 7.5rem minimum of Req 5.2 and big enough for a thumb. */
+export const ROW_GAP_REM = 0.75;
+/** Camera selector height (the select is 2.5rem tall). */
+export const SELECTOR_HEIGHT_REM = 2.5;
+/** Reset PTZ button row. */
+export const RESET_HEIGHT_REM = 2.5;
+/** Standard joystick diameter (stacked layout, and the wide layout when no size is given). Keep in sync with `.ptz-joystick`. */
 export const JOYSTICK_REM = 11;
-/** Joystick + zoom row (diameter + 0.75rem gap). */
-export const PAD_ROW_REM = JOYSTICK_REM + 0.75;
-/** Reset PTZ and the focus slider share one row (they wrap onto two only when very narrow, which scrolls). */
-export const SECONDARY_ACTION_ROW_REM = 2.75;
-export const SECONDARY_FOCUS_ROW_REM = 3.25;
-/** One row of toggles (2.75rem tall, two per row). */
-export const TOGGLE_ROW_REM = 2.75;
-export const TOGGLES_PER_ROW = 2;
-export const SECONDARY_GAP_REM = 0.375;
-/** One preset button row is 2.75rem tall; at most two rows show before the list scrolls (Req 8.1). */
+/** The wide layout's joystick is as large as the height under the video allows, within these. The minimum is above the 7.5rem of Req 5.2. */
+export const JOYSTICK_MIN_REM = 9;
+export const JOYSTICK_MAX_REM = 18;
+/** In the modal, whose height is not known, the wide joystick is this size. */
+export const MODAL_JOYSTICK_REM = 12;
+/** Zoom slider column width (the 2.75rem touch target of Req 5.4). */
+export const ZOOM_COLUMN_REM = 2.75;
+/** Wide layout: the column to the right of the video (selector, Reset PTZ) has at least this width; the video takes everything else. Keep in sync with `.camera-wide-top`. */
+export const SIDE_COLUMN_MIN_REM = 12;
+/** Wide layout: two columns of presets, each at least this wide, beside the joystick. */
+export const WIDE_PRESET_COLUMN_MIN_REM = 5.5;
+/** One preset button row (2.75rem) and the gap between rows. */
 export const PRESET_BUTTON_REM = 2.75;
 export const PRESET_GAP_REM = 0.5;
-/** Keep in sync with the `minmax(6rem, 1fr)` in `.camera-controls-presets`. Small enough that two fit in the wide layout's narrowest column even with a scrollbar. */
-export const PRESET_MIN_WIDTH_REM = 6;
-export const MAX_PRESET_ROWS = 2;
-/** Gap between the video and the row under it. */
-export const ROW_GAP_REM = 0.75;
-/** Side column of the wide layout: joystick + gap + 2.75rem zoom column (Req 5.4) + the gap to the video. */
-export const SIDE_COLUMN_REM = JOYSTICK_REM + 0.75 + 2.75 + 0.75;
+/** Stacked layout: the preset column beside the joystick needs at least this to show a name. */
+export const STACKED_PRESET_COLUMN_MIN_REM = 5.5;
+/** Focus slider row, toggle row, and the gap between them (administrators). */
+export const FOCUS_ROW_REM = 3.25;
+export const TOGGLE_ROW_REM = 2.75;
+export const TOGGLES_PER_ROW = 2;
+export const EXTRAS_GAP_REM = 0.375;
 
 // ── Thresholds ───────────────────────────────────────────────────────────────
 
@@ -72,57 +94,69 @@ const MIN_VIDEO_HEIGHT_REM = (MIN_VIDEO_WIDTH_REM * 9) / 16;
 export const MAX_VIDEO_WIDTH_REM = 60;
 /** Wide needs to be clearly landscape; a near-square area stacks instead. */
 export const WIDE_MIN_ASPECT = 1.3;
+/** The narrowest stacked layout that is still worth showing, whatever else is on screen. */
 export const STACKED_MIN_WIDTH_REM = 16;
 /** With no height to go on (the modal), at least this wide counts as landscape-sized. A phone in portrait is far narrower. */
 export const MODAL_WIDE_MIN_WIDTH_REM = 40;
 
 const VIDEO_ASPECT = 16 / 9;
 
-/** Height of the presets block for a given column width: up to two rows of buttons, plus the gap above it. Zero with no presets. */
-export function presetsBlockRem(columnWidthRem: number, presetCount: number): number {
-  if (presetCount <= 0) return 0;
-  const perRow = Math.max(1, Math.floor((columnWidthRem + PRESET_GAP_REM) / (PRESET_MIN_WIDTH_REM + PRESET_GAP_REM)));
-  const rows = Math.min(MAX_PRESET_ROWS, Math.ceil(presetCount / perRow));
-  return rows * PRESET_BUTTON_REM + (rows - 1) * PRESET_GAP_REM + ROW_GAP_REM;
+/** Height of the focus + toggles block under the video (administrators), including the gap above. Zero when there is nothing to show. */
+export function extrasBlockRem(parts: { focus: boolean; toggleCount: number }): number {
+  const focusRow = parts.focus ? FOCUS_ROW_REM : 0;
+  const toggleRows = parts.toggleCount > 0 ? Math.ceil(parts.toggleCount / TOGGLES_PER_ROW) * TOGGLE_ROW_REM : 0;
+  if (focusRow === 0 && toggleRows === 0) return 0;
+  return ROW_GAP_REM + focusRow + (focusRow > 0 && toggleRows > 0 ? EXTRAS_GAP_REM : 0) + toggleRows;
 }
 
-/**
- * Height of the secondary controls block (Reset PTZ + focus on one row, then the toggles), including the gap above.
- * Zero when there is nothing to show. An admin sees all three kinds; a volunteer usually only Reset PTZ.
- */
-export function secondaryBlockRem(parts: { reset: boolean; focus: boolean; toggleCount: number }): number {
-  const actionRow = parts.focus ? SECONDARY_FOCUS_ROW_REM : parts.reset ? SECONDARY_ACTION_ROW_REM : 0;
-  const toggleRows = parts.toggleCount > 0 ? Math.ceil(parts.toggleCount / TOGGLES_PER_ROW) * TOGGLE_ROW_REM : 0;
-  if (actionRow === 0 && toggleRows === 0) return 0;
-  const between = actionRow > 0 && toggleRows > 0 ? SECONDARY_GAP_REM : 0;
-  return ROW_GAP_REM + actionRow + between + toggleRows;
+/** Height of the row that holds the joystick and the preset column in the stacked layout (zero with neither). */
+function stackedPadRowRem(input: CameraLayoutInput): number {
+  if (input.hasJoystick) return JOYSTICK_REM;
+  if (input.presetCount > 0) return Math.min(JOYSTICK_REM, input.presetCount * (PRESET_BUTTON_REM + PRESET_GAP_REM));
+  return 0;
 }
 
 export function computeCameraLayout(input: CameraLayoutInput): CameraLayout {
-  const { widthRem, heightRem, presetCount, hasPad, secondaryRem } = input;
-  const padRem = hasPad ? PAD_ROW_REM : 0;
+  const { widthRem, heightRem, hasZoom, extrasRem } = input;
+  const zoomRem = hasZoom ? ZOOM_COLUMN_REM + ROW_GAP_REM : 0;
 
-  // ── Wide ──
-  const videoColumnRem = widthRem - SIDE_COLUMN_REM;
-  const belowVideoRem = presetsBlockRem(videoColumnRem, presetCount) + secondaryRem;
-  const sideColumnHeightRem = SELECTOR_ROW_REM + padRem;
-  const wideFitsWidth = videoColumnRem >= MIN_VIDEO_WIDTH_REM;
-  const wideFitsHeight =
-    heightRem === null
-      ? widthRem >= MODAL_WIDE_MIN_WIDTH_REM
-      : widthRem / heightRem >= WIDE_MIN_ASPECT && heightRem >= Math.max(sideColumnHeightRem, belowVideoRem + MIN_VIDEO_HEIGHT_REM);
-  if (wideFitsWidth && wideFitsHeight) {
-    const byHeight = heightRem === null ? Infinity : (heightRem - belowVideoRem) * VIDEO_ASPECT;
-    return { mode: "wide", videoMaxWidthRem: Math.max(MIN_VIDEO_WIDTH_REM, Math.min(videoColumnRem, byHeight, MAX_VIDEO_WIDTH_REM)) };
+  // ── Wide: row 1 = video + selector column; row 2 = presets (2 columns) + joystick; zoom at the right, full height ──
+  const mainWidthRem = widthRem - zoomRem;
+  const videoByWidthRem = mainWidthRem - SIDE_COLUMN_MIN_REM - ROW_GAP_REM;
+  const hasPresets = input.presetCount > 0;
+  const hasSecondRow = input.hasJoystick || hasPresets;
+  // The least height row 2 may have: a usable joystick, or one row of preset buttons when there is no joystick.
+  const secondRowMinRem = input.hasJoystick ? JOYSTICK_MIN_REM : hasPresets ? PRESET_BUTTON_REM : 0;
+  const secondRowGapRem = hasSecondRow ? ROW_GAP_REM : 0;
+  // The joystick may be at most as wide as leaves room for two preset columns beside it.
+  const presetsMinRem = 2 * WIDE_PRESET_COLUMN_MIN_REM + PRESET_GAP_REM;
+  const joystickMaxByWidthRem = hasPresets ? mainWidthRem - ROW_GAP_REM - presetsMinRem : mainWidthRem;
+  const presetsFit = !input.hasJoystick || joystickMaxByWidthRem >= JOYSTICK_MIN_REM;
+  // Video first: as wide as the width allows, but never so tall that row 2 loses its minimum height.
+  const videoByHeightRem = heightRem === null ? Infinity : (heightRem - secondRowGapRem - secondRowMinRem) * VIDEO_ASPECT;
+  const videoRem = Math.min(videoByWidthRem, videoByHeightRem, MAX_VIDEO_WIDTH_REM);
+  const wideFitsShape = heightRem === null ? widthRem >= MODAL_WIDE_MIN_WIDTH_REM : widthRem / heightRem >= WIDE_MIN_ASPECT;
+  if (videoRem >= MIN_VIDEO_WIDTH_REM && presetsFit && wideFitsShape) {
+    // The joystick takes the height left under the video, as large as that allows.
+    const leftoverRem = heightRem === null ? MODAL_JOYSTICK_REM : heightRem - (videoRem * 9) / 16 - ROW_GAP_REM;
+    const joystickRem = input.hasJoystick ? Math.max(JOYSTICK_MIN_REM, Math.min(leftoverRem, JOYSTICK_MAX_REM, joystickMaxByWidthRem)) : null;
+    return { mode: "wide", videoMaxWidthRem: videoRem, joystickRem };
   }
 
-  // ── Stacked ──
-  const stackedBelowVideoRem = SELECTOR_ROW_REM + presetsBlockRem(widthRem, presetCount) + padRem + secondaryRem;
-  const stackedFits = widthRem >= STACKED_MIN_WIDTH_REM && (heightRem === null || heightRem >= stackedBelowVideoRem + MIN_VIDEO_HEIGHT_REM);
+  // ── Stacked: header row, video, joystick + presets row, extras; zoom beside the video and joystick rows ──
+  const headerRem = SELECTOR_HEIGHT_REM + ROW_GAP_REM;
+  const padRowRem = stackedPadRowRem(input);
+  const belowVideoRem = (padRowRem > 0 ? ROW_GAP_REM + padRowRem : 0) + extrasRem;
+  const stackedMinWidthRem = Math.max(
+    STACKED_MIN_WIDTH_REM,
+    (input.hasJoystick ? JOYSTICK_REM : 0) + (input.presetCount > 0 && input.hasJoystick ? ROW_GAP_REM + STACKED_PRESET_COLUMN_MIN_REM : 0) + zoomRem,
+  );
+  const stackedFits = widthRem >= stackedMinWidthRem && (heightRem === null || heightRem >= headerRem + MIN_VIDEO_HEIGHT_REM + belowVideoRem);
   if (stackedFits) {
-    const byHeight = heightRem === null ? Infinity : (heightRem - stackedBelowVideoRem) * VIDEO_ASPECT;
-    return { mode: "stacked", videoMaxWidthRem: Math.max(MIN_VIDEO_WIDTH_REM, Math.min(widthRem, byHeight, MAX_VIDEO_WIDTH_REM)) };
+    const byWidth = widthRem - zoomRem;
+    const byHeight = heightRem === null ? Infinity : (heightRem - headerRem - belowVideoRem) * VIDEO_ASPECT;
+    return { mode: "stacked", videoMaxWidthRem: Math.max(MIN_VIDEO_WIDTH_REM, Math.min(byWidth, byHeight, MAX_VIDEO_WIDTH_REM)), joystickRem: null };
   }
 
-  return { mode: "compact", videoMaxWidthRem: null };
+  return { mode: "compact", videoMaxWidthRem: null, joystickRem: null };
 }

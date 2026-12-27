@@ -232,8 +232,10 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
           widthRem: pxToRem(bodySize.width),
           heightRem: pxToRem(bodySize.height),
           presetCount: sections.presetCount,
-          hasPad: sections.hasPad,
-          secondaryRem: sections.secondaryRem,
+          hasJoystick: sections.hasJoystick,
+          hasZoom: sections.hasZoom,
+          hasReset: sections.hasReset,
+          extrasRem: sections.extrasRem,
         })
       : null;
   const isCompact = layout === null || layout.mode === "compact";
@@ -257,7 +259,7 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
               )}
             </div>
           ) : (
-            <CameraControls {...controlProps} layout={layout.mode} videoMaxWidthRem={layout.videoMaxWidthRem ?? 0} />
+            <CameraControls {...controlProps} layout={layout.mode} videoMaxWidthRem={layout.videoMaxWidthRem ?? 0} joystickSizeRem={layout.joystickRem} />
           )}
         </div>
       </WidgetContainer>

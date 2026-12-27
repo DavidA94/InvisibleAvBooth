@@ -20,6 +20,7 @@ import {
   TEST_ID_CAMERA_GRID_OVERLAY,
   TEST_ID_CAMERA_RESET_PTZ_BUTTON,
   TEST_ID_CAMERA_RESET_PTZ_HINT,
+  TEST_ID_CAMERA_SELECTOR_AREA,
 } from "../../constants/testIds";
 
 vi.mock("react-select", () => ({
@@ -652,13 +653,98 @@ describe("CameraWidget", () => {
       expect(parseFloat(value)).toBeGreaterThanOrEqual(11);
     });
 
-    it("keeps Reset PTZ in its own area, never inside the presets", () => {
-      withPresets();
-      useStore.setState({ cameraStates: { cam1: { ...CAMERA_STATE, presets: PRESETS, capabilities: { tapToCenter: true } } } });
-      render(<CameraWidget />);
-      const resetButton = screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON);
-      expect(screen.getByRole("group", { name: "Presets" }).contains(resetButton)).toBe(false);
-      expect(resetButton.closest(".camera-area-secondary")).not.toBeNull();
+    /** True when `first` comes before `second` in the document (reading and Tab order follow it). */
+    const before = (first: Element, second: Element): boolean => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    describe("wide (tablet)", () => {
+      beforeEach(() => {
+        withPresets();
+        useStore.setState({ cameraStates: { cam1: { ...CAMERA_STATE, presets: PRESETS, capabilities: { tapToCenter: true } } } });
+        mockSize = { width: 800, height: 480 };
+      });
+
+      it("row 1 is the video with the camera selector stacked over Reset PTZ beside it", () => {
+        render(<CameraWidget />);
+        const controls = screen.getByTestId(TEST_ID_CAMERA_CONTROLS);
+        const top = controls.querySelector(".camera-wide-top")!;
+        const side = top.querySelector(".camera-wide-side")!;
+        const video = screen.getByTestId(TEST_ID_CAMERA_PREVIEW);
+        const selector = screen.getByTestId(TEST_ID_CAMERA_SELECTOR_AREA);
+        const reset = screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON);
+        expect(top.contains(video)).toBe(true);
+        expect(side.contains(selector)).toBe(true);
+        expect(side.contains(reset)).toBe(true);
+        expect(side.contains(video)).toBe(false);
+        // The video comes first, then the selector, then Reset PTZ under it.
+        expect(before(video, selector)).toBe(true);
+        expect(before(selector, reset)).toBe(true);
+      });
+
+      it("row 2 is the presets with the joystick to their right", () => {
+        render(<CameraWidget />);
+        const controls = screen.getByTestId(TEST_ID_CAMERA_CONTROLS);
+        const bottom = controls.querySelector(".camera-wide-bottom")!;
+        const presets = screen.getByRole("group", { name: "Presets" });
+        const joystick = screen.getByTestId(TEST_ID_PTZ_JOYSTICK);
+        expect(bottom.contains(presets)).toBe(true);
+        expect(bottom.contains(joystick)).toBe(true);
+        expect(before(presets, joystick)).toBe(true);
+        // Row 2 comes after row 1.
+        expect(before(controls.querySelector(".camera-wide-top")!, bottom)).toBe(true);
+      });
+
+      it("gives the joystick the size the layout worked out, and both rows sit beside the zoom slider", () => {
+        render(<CameraWidget />);
+        const controls = screen.getByTestId(TEST_ID_CAMERA_CONTROLS);
+        const size = controls.style.getPropertyValue("--camera-joystick-size");
+        expect(size).toMatch(/^[\d.]+rem$/);
+        expect(parseFloat(size)).toBeGreaterThanOrEqual(9);
+        // The zoom slider is a sibling of the two rows' container, so it can run the full height of the widget.
+        expect(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER).parentElement).toBe(controls);
+        expect(controls.querySelector(".camera-wide-main")!.contains(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER))).toBe(false);
+      });
+
+      it("puts an administrator's focus slider and toggles in the side column under Reset PTZ", () => {
+        render(<CameraWidget />);
+        const side = screen.getByTestId(TEST_ID_CAMERA_CONTROLS).querySelector(".camera-wide-side")!;
+        expect(side.contains(screen.getByTestId(TEST_ID_CAMERA_FOCUS_SLIDER))).toBe(true);
+        expect(before(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON), screen.getByTestId(TEST_ID_CAMERA_FOCUS_SLIDER))).toBe(true);
+      });
+    });
+
+    describe("stacked (phone)", () => {
+      beforeEach(() => {
+        withPresets();
+        useStore.setState({ cameraStates: { cam1: { ...CAMERA_STATE, presets: PRESETS, capabilities: { tapToCenter: true } } } });
+        mockSize = { width: 350, height: 640 };
+      });
+
+      it("puts the camera selector and Reset PTZ on the same row, above the video", () => {
+        render(<CameraWidget />);
+        const header = screen.getByTestId(TEST_ID_CAMERA_CONTROLS).querySelector(".camera-stacked-header")!;
+        expect(header.contains(screen.getByTestId(TEST_ID_CAMERA_SELECTOR_AREA))).toBe(true);
+        expect(header.contains(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON))).toBe(true);
+        expect(before(header, screen.getByTestId(TEST_ID_CAMERA_PREVIEW))).toBe(true);
+      });
+
+      it("puts the presets beside the joystick, and the zoom slider beside the video and joystick but not in the header row", () => {
+        render(<CameraWidget />);
+        const controls = screen.getByTestId(TEST_ID_CAMERA_CONTROLS);
+        const pad = controls.querySelector(".camera-stacked-pad")!;
+        expect(pad.contains(screen.getByTestId(TEST_ID_PTZ_JOYSTICK))).toBe(true);
+        expect(pad.contains(screen.getByRole("group", { name: "Presets" }))).toBe(true);
+        const body = controls.querySelector(".camera-stacked-body")!;
+        expect(body.contains(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER))).toBe(true);
+        expect(body.contains(screen.getByTestId(TEST_ID_CAMERA_PREVIEW))).toBe(true);
+        expect(controls.querySelector(".camera-stacked-header")!.contains(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER))).toBe(false);
+      });
+
+      it("shows the re-homing hint in the header row when a reset is pending or blocked", () => {
+        useStore.setState({ obsState: { ...INITIAL_OBS_STATE, recording: true } });
+        render(<CameraWidget />);
+        const header = screen.getByTestId(TEST_ID_CAMERA_CONTROLS).querySelector(".camera-stacked-header")!;
+        expect(header.contains(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_HINT))).toBe(true);
+      });
     });
 
     it("the modal picks its own layout from its own width: stacked when narrow", () => {

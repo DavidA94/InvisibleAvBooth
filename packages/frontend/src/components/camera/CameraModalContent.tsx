@@ -7,7 +7,7 @@ import { computeCameraLayout, MAX_VIDEO_WIDTH_REM, MIN_VIDEO_WIDTH_REM } from ".
 import { pxToRem } from "../../utils/rem";
 import { TEST_ID_CAMERA_MODAL_BODY } from "../../constants/testIds";
 
-export type CameraModalContentProps = Omit<CameraControlsProps, "layout" | "videoMaxWidthRem">;
+export type CameraModalContentProps = Omit<CameraControlsProps, "layout" | "videoMaxWidthRem" | "joystickSizeRem">;
 
 /**
  * The camera controls inside the "Camera Control" modal (video-control-and-preview Req 4.8).
@@ -29,8 +29,10 @@ export function CameraModalContent(props: CameraModalContentProps): ReactNode {
     widthRem: width > 0 ? pxToRem(width) : MAX_VIDEO_WIDTH_REM,
     heightRem: null,
     presetCount: sections.presetCount,
-    hasPad: sections.hasPad,
-    secondaryRem: sections.secondaryRem,
+    hasJoystick: sections.hasJoystick,
+    hasZoom: sections.hasZoom,
+    hasReset: sections.hasReset,
+    extrasRem: sections.extrasRem,
   });
 
   return (
@@ -39,6 +41,7 @@ export function CameraModalContent(props: CameraModalContentProps): ReactNode {
         {...props}
         layout={layout.mode === "wide" ? "wide" : "stacked"}
         videoMaxWidthRem={layout.videoMaxWidthRem ?? Math.max(MIN_VIDEO_WIDTH_REM, pxToRem(width))}
+        joystickSizeRem={layout.mode === "wide" ? layout.joystickRem : null}
       />
     </div>
   );

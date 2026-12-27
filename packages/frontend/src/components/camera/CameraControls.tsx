@@ -3,7 +3,7 @@ import { IonToggle, IonIcon, IonButton, IonSpinner } from "@ionic/react";
 import { searchOutline } from "ionicons/icons";
 import { PtzJoystick } from "./PtzJoystick";
 import type { CameraFeature, CameraPreset } from "@invisible-av-booth/shared";
-import { secondaryBlockRem } from "../../utils/cameraLayout";
+import { extrasBlockRem } from "../../utils/cameraLayout";
 import type { CameraLayoutMode } from "../../utils/cameraLayout";
 import { Slider } from "@mui/material";
 import {
@@ -28,6 +28,8 @@ export interface CameraControlsProps {
   layout: Exclude<CameraLayoutMode, "compact">;
   /** Largest width of the 16:9 video, in rem, so the video and the rows around it fit the space (from `computeCameraLayout`). */
   videoMaxWidthRem: number;
+  /** Joystick diameter in rem for the wide layout (the height left under the video, from `computeCameraLayout`). Null or omitted: the standard size. */
+  joystickSizeRem?: number | null;
   /** Ref to the img element for MJPEG preview */
   imgRef: RefObject<HTMLImageElement | null>;
   /** Preview connection status */
@@ -95,10 +97,11 @@ export function describeCameraSections(
 ): {
   hasJoystick: boolean;
   hasZoom: boolean;
-  hasPad: boolean;
-  hasSecondary: boolean;
-  /** Height of the secondary block in rem, for the layout function. */
-  secondaryRem: number;
+  hasReset: boolean;
+  /** Focus slider and toggles exist (administrators only). */
+  hasExtras: boolean;
+  /** Height of the focus + toggles block in rem, for the layout function. */
+  extrasRem: number;
   presetCount: number;
 } {
   const hasJoystick = hasFeature(props.features, "pan") || hasFeature(props.features, "tilt");
@@ -108,20 +111,37 @@ export function describeCameraSections(
   const showFocus = props.isAdmin && hasFocus;
   // Auto Focus, AI Tracking, and (while AI Tracking is on) AI Zooming and AI Tilting.
   const toggleCount = props.isAdmin ? (hasFocus ? 1 : 0) + (hasAiTracking ? 1 : 0) + (hasAiTracking && props.aiTracking ? 2 : 0) : 0;
-  const secondaryRem = secondaryBlockRem({ reset: props.onResetPtz !== undefined, focus: showFocus, toggleCount });
+  const extrasRem = extrasBlockRem({ focus: showFocus, toggleCount });
   return {
     hasJoystick,
     hasZoom,
-    hasPad: hasJoystick || hasZoom,
-    hasSecondary: secondaryRem > 0,
-    secondaryRem,
+    hasReset: props.onResetPtz !== undefined,
+    hasExtras: extrasRem > 0,
+    extrasRem,
     presetCount: props.presets.length,
   };
 }
 
+/**
+ * The camera controls, arranged for the space they have (video-control-and-preview Req 4.4, 5.1, 8.1).
+ *
+ * The SAME parts are built once and placed two ways:
+ *  - wide:    row 1 [ video | selector over Reset PTZ (over focus/toggles for admins) ]
+ *             row 2 [ presets (2 columns, scroll) | joystick (square, as large as the height left allows) ]
+ *             and the zoom slider to the right of both rows, the full height of the widget
+ *  - stacked: [ selector | Reset PTZ ] then [ video ; joystick + presets (1 column) ] with zoom spanning those two rows,
+ *             then extras.
+ * They are two arrangements in code, not one grid bent two ways: the zoom slider spans different things in each (the
+ * whole widget vs. the video and joystick rows), and the presets live in different places (under the joystick vs.
+ * beside it), which one grid cannot express without cross-row spanning that stretches neighbouring rows.
+ *
+ * Presets scroll inside their own box instead of taking height from the joystick or the video: the joystick and video
+ * are sized first, and the presets get what is left (Req 8.1).
+ */
 export function CameraControls({
   layout,
   videoMaxWidthRem,
+  joystickSizeRem = null,
   imgRef,
   previewStatus,
   connected,
@@ -161,167 +181,233 @@ export function CameraControls({
   const hasTilt = hasFeature(features, "tilt");
   const hasFocus = hasFeature(features, "focus");
   const hasAiTracking = aiConfigured && hasFeature(features, "ai-tracking");
-  const { hasJoystick, hasZoom, hasPad, hasSecondary } = describeCameraSections({ features, aiConfigured, aiTracking, isAdmin, presets, onResetPtz });
+  const { hasJoystick, hasZoom } = describeCameraSections({ features, aiConfigured, aiTracking, isAdmin, presets, onResetPtz });
   const showFocusRow = isAdmin && hasFocus;
   const showToggles = isAdmin && (hasFocus || hasAiTracking);
+  const zoomFraction = zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0;
 
   // The video width is computed at runtime from the measured space (cameraLayout.ts), which CSS cannot derive on its
   // own. Passed as a custom property rather than an inline width so the stylesheet still owns the layout (documented
   // exception to the no-inline-style rule in code-style.md).
-  const layoutStyle = { "--camera-video-max-width": `${videoMaxWidthRem}rem` } as CSSProperties;
+  const layoutStyle = {
+    "--camera-video-max-width": `${videoMaxWidthRem}rem`,
+    ...(joystickSizeRem !== null ? { "--camera-joystick-size": `${joystickSizeRem}rem` } : {}),
+  } as CSSProperties;
+
+  // ── The parts ──
+
+  const selector = cameraSelector ? (
+    <div className="camera-area-selector" data-testid={TEST_ID_CAMERA_SELECTOR_AREA}>
+      {cameraSelector}
+    </div>
+  ) : null;
+
+  const resetButton = onResetPtz ? (
+    <IonButton
+      data-testid={TEST_ID_CAMERA_RESET_PTZ_BUTTON}
+      data-state={resetPtzPending ? "pending" : resetPtzDisabled ? "disabled" : "ready"}
+      size="small"
+      color="medium"
+      disabled={resetPtzDisabled || resetPtzPending}
+      onClick={onResetPtz}
+      className="camera-reset-ptz-button"
+    >
+      {resetPtzPending ? <IonSpinner name="crescent" /> : "Reset PTZ"}
+    </IonButton>
+  ) : null;
+
+  // The re-home takes tens of seconds; say so, or a volunteer will assume it hung and tap again.
+  const resetHint =
+    onResetPtz && (resetPtzPending || resetPtzDisabledReason) ? (
+      <span className="camera-reset-ptz-hint" data-testid={TEST_ID_CAMERA_RESET_PTZ_HINT}>
+        {resetPtzPending ? "Camera is re-homing (up to a minute)…" : resetPtzDisabledReason}
+      </span>
+    ) : null;
+
+  // A 16:9 box that fills the width it is given; the framing grid is drawn on the box so it lines up with the picture.
+  const video = (
+    <div className="camera-area-video camera-controls-video">
+      <div className="preview-video-container camera-video-frame" data-testid={TEST_ID_CAMERA_PREVIEW}>
+        <picture className="camera-grid-overlay" data-testid={TEST_ID_CAMERA_GRID_OVERLAY}>
+          <img
+            ref={imgRef}
+            className="preview-video"
+            alt="Camera preview"
+            onClick={onVideoTap ? (e) => onVideoTap(e) : undefined}
+            style={previewStatus !== "streaming" ? { display: "none" } : undefined}
+          />
+        </picture>
+        {!connected && (
+          <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
+            <p className="margin-none text-muted">Camera Offline</p>
+          </div>
+        )}
+        {connected && previewStatus !== "streaming" && (
+          <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
+            <p className="margin-none text-muted">{previewStatus === "connecting" ? "Connecting…" : "No preview"}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const joystick = hasJoystick ? (
+    <div className="camera-area-pad camera-pad" data-testid={TEST_ID_CAMERA_PAD}>
+      <PtzJoystick onStart={onJoystickStart} onMove={onJoystickMove} onStop={onJoystickStop} disabled={{ pan: !hasPan, tilt: !hasTilt }} />
+    </div>
+  ) : null;
+
+  // Presets scroll inside their own box (Req 8.1): they never take height from the joystick or the video.
+  const presetList =
+    presets.length > 0 ? (
+      <div className="camera-area-presets camera-controls-presets" role="group" aria-label="Presets" data-testid={TEST_ID_CAMERA_PRESETS}>
+        {presets.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`camera-preset-btn ${p.id === activePresetId ? "camera-preset-active" : ""}`}
+            onClick={() => onPresetActivate(p.id)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+    ) : null;
+
+  const zoomSlider = hasZoom ? (
+    <div className="camera-controls-zoom" data-testid={TEST_ID_CAMERA_ZOOM_SLIDER}>
+      <IonIcon slot="end" icon={searchOutline} className="camera-zoom-icon" />
+      <div className="camera-zoom-track">
+        <Slider
+          orientation="vertical"
+          size="medium"
+          valueLabelDisplay="off"
+          min={0}
+          max={1}
+          step={0.01}
+          value={zoomFraction}
+          onChange={(_, newValue) => {
+            // Map 0-1 user percentage to the camera's actual zoom range
+            const mapped = zoomMin + (newValue as number) * (zoomMax - zoomMin);
+            onZoomChange(mapped);
+          }}
+        />
+      </div>
+      <span className="camera-zoom-value">{Math.round(zoomFraction * 100)}%</span>
+    </div>
+  ) : null;
+
+  // Focus and the toggles are administrator controls, so they come last and never push the volunteer controls around.
+  const extras =
+    showFocusRow || showToggles ? (
+      <div className="camera-area-secondary camera-controls-secondary" data-testid={TEST_ID_CAMERA_SECONDARY}>
+        {showFocusRow && (
+          <div className="camera-controls-focus" data-testid={TEST_ID_CAMERA_FOCUS_SLIDER}>
+            <label className="text-muted text-secondary text-caption">Focus</label>
+            <Slider
+              size="small"
+              valueLabelDisplay="auto"
+              min={0}
+              max={1}
+              step={0.01}
+              value={focusMax > focusMin ? (focus - focusMin) / (focusMax - focusMin) : 0}
+              valueLabelFormat={(v) => `${Math.round(v * 100)}%`}
+              disabled={autoFocus}
+              onChange={(_, newValue) => {
+                const mapped = focusMin + (newValue as number) * (focusMax - focusMin);
+                onFocusChange(mapped);
+              }}
+            />
+          </div>
+        )}
+        {showToggles && (
+          <div className="camera-controls-toggles" data-testid={TEST_ID_CAMERA_TOGGLE_ROW}>
+            {hasFocus && (
+              <label className="camera-toggle-item">
+                <IonToggle checked={autoFocus} onIonChange={(e) => onAutoFocusChange(e.detail.checked)} />
+                Auto Focus
+              </label>
+            )}
+            {hasAiTracking && (
+              <label className="camera-toggle-item">
+                <IonToggle checked={aiTracking} onIonChange={(e) => onAiTrackingChange(e.detail.checked)} />
+                AI Tracking
+              </label>
+            )}
+            {hasAiTracking && aiTracking && (
+              <label className="camera-toggle-item">
+                <IonToggle checked={aiZoom} onIonChange={(e) => onAiZoomChange(e.detail.checked)} />
+                AI Zooming
+              </label>
+            )}
+            {hasAiTracking && aiTracking && (
+              <label className="camera-toggle-item">
+                <IonToggle checked={aiTilt} onIonChange={(e) => onAiTiltChange(e.detail.checked)} />
+                AI Tilting
+              </label>
+            )}
+          </div>
+        )}
+      </div>
+    ) : null;
+
+  // ── The arrangements ──
+
+  if (layout === "wide") {
+    return (
+      <div className="camera-layout" data-testid={TEST_ID_CAMERA_CONTROLS} data-layout="wide" style={layoutStyle}>
+        <div className="camera-wide-main">
+          {/* Row 1: the video, then the camera selector with Reset PTZ stacked under it. */}
+          <div className="camera-wide-top">
+            {video}
+            <div className="camera-wide-side">
+              <div className="camera-wide-side-scroll">
+                {selector}
+                {(resetButton || resetHint) && (
+                  <div className="camera-reset-ptz-row">
+                    {resetButton}
+                    {resetHint}
+                  </div>
+                )}
+                {extras}
+              </div>
+            </div>
+          </div>
+          {/* Row 2: the presets (two columns, scroll) take what the joystick leaves; the joystick is square and as large as the height allows. */}
+          {(joystick || presetList) && (
+            <div className="camera-wide-bottom">
+              {presetList}
+              {joystick}
+            </div>
+          )}
+        </div>
+        {zoomSlider}
+      </div>
+    );
+  }
 
   return (
-    <div className="camera-layout" data-testid={TEST_ID_CAMERA_CONTROLS} data-layout={layout} style={layoutStyle}>
-      {cameraSelector && (
-        <div className="camera-area-selector" data-testid={TEST_ID_CAMERA_SELECTOR_AREA}>
-          {cameraSelector}
+    <div className="camera-layout" data-testid={TEST_ID_CAMERA_CONTROLS} data-layout="stacked" style={layoutStyle}>
+      {(selector || resetButton) && (
+        <div className="camera-stacked-header">
+          {selector}
+          {resetButton}
+          {resetHint}
         </div>
       )}
-
-      {/* Video: a 16:9 box that fills the width it is given; the framing grid is drawn on the box so it lines up with the picture. */}
-      <div className="camera-area-video camera-controls-video">
-        <div className="preview-video-container camera-video-frame" data-testid={TEST_ID_CAMERA_PREVIEW}>
-          <picture className="camera-grid-overlay" data-testid={TEST_ID_CAMERA_GRID_OVERLAY}>
-            <img
-              ref={imgRef}
-              className="preview-video"
-              alt="Camera preview"
-              onClick={onVideoTap ? (e) => onVideoTap(e) : undefined}
-              style={previewStatus !== "streaming" ? { display: "none" } : undefined}
-            />
-          </picture>
-          {!connected && (
-            <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
-              <p className="margin-none text-muted">Camera Offline</p>
-            </div>
-          )}
-          {connected && previewStatus !== "streaming" && (
-            <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
-              <p className="margin-none text-muted">{previewStatus === "connecting" ? "Connecting…" : "No preview"}</p>
+      <div className="camera-stacked-body" data-zoom={hasZoom ? "present" : "absent"}>
+        <div className="camera-stacked-main">
+          {video}
+          {(joystick || presetList) && (
+            <div className="camera-stacked-pad">
+              {joystick}
+              {presetList}
             </div>
           )}
         </div>
+        {zoomSlider}
       </div>
-
-      {/* Presets are the safest control for a volunteer, so they are always on screen and never collapse (Req 8.1). */}
-      {presets.length > 0 && (
-        <div className="camera-area-presets camera-controls-presets" role="group" aria-label="Presets" data-testid={TEST_ID_CAMERA_PRESETS}>
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`camera-preset-btn ${p.id === activePresetId ? "camera-preset-active" : ""}`}
-              onClick={() => onPresetActivate(p.id)}
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Joystick with the zoom slider beside it, the same height. */}
-      {hasPad && (
-        <div className="camera-area-pad camera-pad" data-testid={TEST_ID_CAMERA_PAD}>
-          {hasJoystick && <PtzJoystick onStart={onJoystickStart} onMove={onJoystickMove} onStop={onJoystickStop} disabled={{ pan: !hasPan, tilt: !hasTilt }} />}
-          {hasZoom && (
-            <div className="camera-controls-zoom" data-testid={TEST_ID_CAMERA_ZOOM_SLIDER}>
-              <IonIcon slot="end" icon={searchOutline} className="camera-zoom-icon" />
-              <div className="camera-zoom-track">
-                <Slider
-                  orientation="vertical"
-                  size="medium"
-                  valueLabelDisplay="off"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0}
-                  onChange={(_, newValue) => {
-                    // Map 0-1 user percentage to the camera's actual zoom range
-                    const mapped = zoomMin + (newValue as number) * (zoomMax - zoomMin);
-                    onZoomChange(mapped);
-                  }}
-                />
-              </div>
-              <span className="camera-zoom-value">{Math.round((zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0) * 100)}%</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Everything else: Reset PTZ, focus and the toggles. Own row so it can never overlap the presets. */}
-      {hasSecondary && (
-        <div className="camera-area-secondary camera-controls-secondary" data-testid={TEST_ID_CAMERA_SECONDARY}>
-          {onResetPtz && (
-            <div className="camera-reset-ptz-row">
-              <IonButton
-                data-testid={TEST_ID_CAMERA_RESET_PTZ_BUTTON}
-                data-state={resetPtzPending ? "pending" : resetPtzDisabled ? "disabled" : "ready"}
-                size="small"
-                color="medium"
-                disabled={resetPtzDisabled || resetPtzPending}
-                onClick={onResetPtz}
-              >
-                {resetPtzPending ? <IonSpinner name="crescent" /> : "Reset PTZ"}
-              </IonButton>
-              {/* The re-home takes tens of seconds; say so, or a volunteer will assume it hung and tap again. */}
-              {(resetPtzPending || resetPtzDisabledReason) && (
-                <span className="camera-reset-ptz-hint" data-testid={TEST_ID_CAMERA_RESET_PTZ_HINT}>
-                  {resetPtzPending ? "Camera is re-homing (up to a minute)…" : resetPtzDisabledReason}
-                </span>
-              )}
-            </div>
-          )}
-
-          {showFocusRow && (
-            <div className="camera-controls-focus" data-testid={TEST_ID_CAMERA_FOCUS_SLIDER}>
-              <label className="text-muted text-secondary text-caption">Focus</label>
-              <Slider
-                size="small"
-                valueLabelDisplay="auto"
-                min={0}
-                max={1}
-                step={0.01}
-                value={focusMax > focusMin ? (focus - focusMin) / (focusMax - focusMin) : 0}
-                valueLabelFormat={(v) => `${Math.round(v * 100)}%`}
-                disabled={autoFocus}
-                onChange={(_, newValue) => {
-                  const mapped = focusMin + (newValue as number) * (focusMax - focusMin);
-                  onFocusChange(mapped);
-                }}
-              />
-            </div>
-          )}
-
-          {showToggles && (
-            <div className="camera-controls-toggles" data-testid={TEST_ID_CAMERA_TOGGLE_ROW}>
-              {hasFocus && (
-                <label className="camera-toggle-item">
-                  <IonToggle checked={autoFocus} onIonChange={(e) => onAutoFocusChange(e.detail.checked)} />
-                  Auto Focus
-                </label>
-              )}
-              {hasAiTracking && (
-                <label className="camera-toggle-item">
-                  <IonToggle checked={aiTracking} onIonChange={(e) => onAiTrackingChange(e.detail.checked)} />
-                  AI Tracking
-                </label>
-              )}
-              {hasAiTracking && aiTracking && (
-                <label className="camera-toggle-item">
-                  <IonToggle checked={aiZoom} onIonChange={(e) => onAiZoomChange(e.detail.checked)} />
-                  AI Zooming
-                </label>
-              )}
-              {hasAiTracking && aiTracking && (
-                <label className="camera-toggle-item">
-                  <IonToggle checked={aiTilt} onIonChange={(e) => onAiTiltChange(e.detail.checked)} />
-                  AI Tilting
-                </label>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {extras}
     </div>
   );
 }

@@ -1150,20 +1150,24 @@
 /* ── Camera Controls Layout ─────────────────────────────────────────────────── */
 
 /*
- * Two arrangements of the same sections (video-control-and-preview Req 4.4, design "Camera Layout and Joystick
- * Response"). `data-layout` is chosen in JS from the measured size (utils/cameraLayout.ts); the CSS only has to draw
- * each one. Every size is rem so the layout scales with the dashboard (steering §10).
+ * Two arrangements of the same parts (video-control-and-preview Req 4.4, design "Camera Layout and Joystick Response").
+ * `data-layout` is chosen in JS from the measured size (utils/cameraLayout.ts); the CSS only draws each one. Every size
+ * is rem so the layout scales with the dashboard (steering §10).
  *
- *   wide:                              stacked:
- *   video            | selector        selector
- *   video            | pad             video
- *   presets          | pad             presets
- *   secondary        | pad             pad
- *                                      secondary
+ *  wide (tablet)                                       stacked (phone)
+ *  ┌──────────────┬────────────────┬──┐               ┌─────────────────────┬──────────┐
+ *  │              │ camera selector│  │               │ selector  | Reset   │          │
+ *  │    VIDEO     │ Reset PTZ      │Z │               ├──────────────┬──────┤          │
+ *  │ (largest     │   joystick     │O │               │    VIDEO     │ Z    │          │
+ *  │  that fits)  │ ┌─────┬─────┐  │O │               ├────────┬─────┤ O    │          │
+ *  │              │ │pre 1│pre 2│  │M │               │joystick│pre- │ O    │          │
+ *  │ focus/toggles│ │pre 3│pre 4│↕ │  │               │        │sets↕│ M    │          │
+ *  └──────────────┴────────────────┴──┘               └────────┴─────┴──────┘          │
  *
- * The root is `height: auto; max-height: 100%` and scrolls: if the estimates in cameraLayout.ts are a little off
- * the user gets a scrollbar instead of a hidden control. It is NOT `height: 100%`, because a stretched 1fr row would
- * push the presets to the bottom of the widget and leave a gap under the video (the old dead space).
+ * Wide gives the video first claim on the space (its flex-basis is the largest video that fits); the controls column
+ * keeps a minimum width and takes what the video leaves, up to a cap; the zoom slider runs the full height of the widget.
+ * Stacked puts the selector and Reset PTZ on one row; the zoom slider spans the video and joystick rows but not that row.
+ * In both, the presets scroll inside their own box, so they never take height from the joystick or the video.
  */
 .camera-widget-body {
   width: 100%;
@@ -1172,55 +1176,15 @@
 }
 
 .camera-layout {
-  display: grid;
   gap: var(--space-control-gap);
-  align-content: start;
-  max-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.camera-layout[data-layout="stacked"] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "selector" "video" "presets" "pad" "secondary";
-}
-
-/* Side column = joystick (11rem) + gap + zoom column (2.75rem); keep in sync with JOYSTICK_REM / SIDE_COLUMN_REM. */
-.camera-layout[data-layout="wide"] {
-  grid-template-columns: minmax(0, 1fr) 14.5rem;
-  grid-template-rows: auto 1fr auto auto;
-  grid-template-areas:
-    "video selector"
-    "video pad"
-    "presets pad"
-    "secondary pad";
-}
-
-.camera-area-selector {
-  grid-area: selector;
-  min-width: 0;
-}
-
-.camera-area-video {
-  grid-area: video;
-  min-width: 0;
-}
-
-.camera-area-presets {
-  grid-area: presets;
-}
-
-.camera-area-pad {
-  grid-area: pad;
-}
-
-.camera-area-secondary {
-  grid-area: secondary;
-  min-width: 0;
 }
 
 .camera-select-wrapper {
   width: 100%;
+}
+
+.camera-area-selector {
+  min-width: 0;
 }
 
 /* The video: a 16:9 box as wide as the layout allows (--camera-video-max-width is set in JS from the measured space).
@@ -1230,6 +1194,7 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
+  min-width: 0;
 }
 
 .camera-video-frame {
@@ -1254,14 +1219,156 @@
   object-fit: contain;
 }
 
-/* Joystick with the zoom slider beside it, the same height. */
-.camera-pad {
+/* ── Wide ──────────────────────────────────────────────────────────────────── */
+
+/*
+ * Two rows to the left of the full-height zoom slider:
+ *   row 1: the video, then a column with the selector, Reset PTZ and (administrators) focus and toggles;
+ *   row 2: the presets (two columns, scroll) take what the joystick leaves; the joystick is square.
+ * The video has first claim on the width (--camera-video-max-width); the joystick takes the height left under it
+ * (--camera-joystick-size). Both are computed in JS from the measured size (utils/cameraLayout.ts).
+ */
+.camera-layout[data-layout="wide"] {
   display: flex;
-  align-items: flex-start;
-  align-self: start;
-  justify-content: center;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+}
+
+.camera-wide-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-control-gap);
 }
+
+/* Row 1. The video column is exactly the video's width; the side column takes the rest (at least 12rem, SIDE_COLUMN_MIN_REM). */
+.camera-wide-top {
+  display: grid;
+  grid-template-columns: minmax(0, var(--camera-video-max-width, 100%)) minmax(12rem, 1fr);
+  gap: var(--space-control-gap);
+  align-items: start;
+}
+
+/* The side column is as tall as the video and no taller: its content is positioned inside it, so a long list of
+   administrator controls scrolls here instead of making row 1 taller and pushing the joystick down. */
+.camera-wide-side {
+  position: relative;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.camera-wide-side-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-control-gap);
+  overflow-y: auto;
+}
+
+/* Row 2: as tall as the joystick. Presets on the left take the remaining width; the joystick sits at the right. */
+.camera-wide-bottom {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-control-gap);
+  height: var(--camera-joystick-size, 11rem);
+  min-height: 0;
+}
+
+.camera-wide-bottom .camera-controls-presets {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  align-content: start;
+  overflow-y: auto;
+}
+
+.camera-wide-bottom .camera-pad {
+  margin-left: auto;
+}
+
+/* The zoom slider takes the full height of the widget, to the right of both rows. */
+.camera-layout[data-layout="wide"] > .camera-controls-zoom {
+  margin-left: auto;
+}
+
+/* ── Stacked ───────────────────────────────────────────────────────────────── */
+
+.camera-layout[data-layout="stacked"] {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Selector and Reset PTZ share one row with a gap between them. The re-homing hint, when shown, wraps onto its own line. */
+.camera-stacked-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control-gap);
+}
+
+.camera-stacked-header .camera-area-selector {
+  flex: 1 1 8rem;
+}
+
+.camera-stacked-header .camera-reset-ptz-hint {
+  flex: 1 1 100%;
+}
+
+/* Video + joystick rows on the left, the zoom slider spanning both on the right (but not the header row above). */
+.camera-stacked-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-control-gap);
+  align-items: stretch;
+}
+
+.camera-stacked-body[data-zoom="present"] {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+}
+
+.camera-stacked-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-control-gap);
+  min-width: 0;
+}
+
+/* Joystick with a single column of presets beside it, the same height as the joystick; the list scrolls. */
+.camera-stacked-pad {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-control-gap);
+}
+
+.camera-stacked-pad .camera-controls-presets {
+  flex: 1 1 5.5rem;
+  min-width: 5.5rem;
+  height: 11rem; /* the joystick's height (JOYSTICK_REM) */
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  overflow-y: auto;
+}
+
+.camera-stacked-pad .camera-preset-btn {
+  flex: none;
+}
+
+.camera-pad {
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
+/* ── Zoom ──────────────────────────────────────────────────────────────────── */
 
 .camera-controls-zoom {
   display: flex;
@@ -1269,7 +1376,7 @@
   align-items: center;
   width: 2.75rem;
   flex: none;
-  height: 11rem; /* the joystick's height (JOYSTICK_REM), so the two line up */
+  min-height: 11rem;
 }
 
 .camera-zoom-track {
@@ -1291,25 +1398,14 @@
   white-space: nowrap;
 }
 
-/* Presets: always visible (Req 8.1). Buttons wrap to as many columns as fit; two rows show (2 x 2.75rem + 0.5rem gap),
-   more scroll. They sit directly under the video in both layouts. */
-.camera-controls-presets {
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(6rem, 1fr)
-  ); /* keep in sync with PRESET_MIN_WIDTH_REM; 6rem so two fit even after a scrollbar takes its share */
-  gap: 0.5rem;
-  align-content: start;
-  max-height: 6rem;
-  overflow-y: auto;
-}
-
 /* ── PTZ Joystick ───────────────────────────────────────────────────────────── */
 
 .ptz-joystick {
   position: relative;
-  width: 11rem; /* keep in sync with JOYSTICK_REM in utils/cameraLayout.ts */
+  width: var(
+    --camera-joystick-size,
+    11rem
+  ); /* the wide layout sets the size from the height left under the video; 11rem is JOYSTICK_REM in utils/cameraLayout.ts */
   flex: none;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -1365,7 +1461,7 @@
   color: var(--color-primary);
 }
 
-/* Reset PTZ, focus and toggles share one wrapping area under the presets. */
+/* Focus and the toggles (administrators): under the video in the wide layout, last in the stacked one. */
 .camera-controls-secondary {
   display: flex;
   flex-wrap: wrap;
@@ -1380,9 +1476,15 @@
 
 .camera-reset-ptz-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-control-gap);
+  gap: 0.375rem var(--space-control-gap);
   flex: none;
+}
+
+.camera-reset-ptz-button {
+  flex: none;
+  margin: 0;
 }
 
 .camera-reset-ptz-hint {
