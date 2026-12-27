@@ -4,15 +4,17 @@ import Select from "react-select";
 import { darkSelectStyles } from "../../theme/selectStyles";
 import { WidgetContainer } from "../WidgetContainer";
 import type { ConnectionStatus } from "../WidgetContainer";
-import { CameraControls } from "./CameraControls";
+import { CameraControls, describeCameraSections } from "./CameraControls";
+import { CameraModalContent } from "./CameraModalContent";
 import { useMjpegStream } from "../../hooks/useMjpegStream";
 import { usePtzMove } from "../../hooks/usePtzMove";
 import { useDoubleTapToCenter } from "../../hooks/useDoubleTapToCenter";
 import { useStore } from "../../store";
 import { useSocket } from "../../providers/SocketProvider";
-import { useResizeObserver } from "../../hooks/useResizeObserver";
+import { useElementSize } from "../../hooks/useElementSize";
 import { useLiveActivity } from "../../hooks/useLiveActivity";
-import { remToPx } from "../../utils/rem";
+import { pxToRem } from "../../utils/rem";
+import { computeCameraLayout } from "../../utils/cameraLayout";
 import { CTS_CAMERA_SET, CTS_CAMERA_PRESET_ACTIVATE, CTS_CAMERA_PTZ_RESET, isLiveActivity } from "@invisible-av-booth/shared";
 import type { CameraState, CameraFeature } from "@invisible-av-booth/shared";
 import { Modal } from "../Modal";
@@ -24,8 +26,6 @@ import {
   TEST_ID_CAMERA_CONNECTING_OVERLAY,
 } from "../../constants/testIds";
 
-/** Narrower than this, the widget shows only the preview (tap opens the full controls). rem so it is scale-invariant (Req 2.10). */
-const COMPACT_WIDTH_THRESHOLD_REM = 30;
 const VISCA_FEATURES: CameraFeature[] = ["pan", "tilt", "zoom", "focus"];
 
 interface CameraWidgetProps {
@@ -65,8 +65,10 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
   const cameraStates = useStore((s) => s.cameraStates);
   const user = useStore((s) => s.user);
   const socket = useSocket();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const width = useResizeObserver(containerRef);
+  // The widget's content area. Its width AND height pick the layout (see computeCameraLayout), so the controls
+  // appear in the widget whenever they fit and the modal is only needed when they do not.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const bodySize = useElementSize(bodyRef);
 
   const cameras = Object.values(cameraStates);
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -91,7 +93,6 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
   const { imgRef, status } = useMjpegStream(selectedId ? `/preview/camera/${selectedId}` : "", enabled && !!selectedId);
   const { startMove, updateMove, stopMove } = usePtzMove();
 
-  const isCompact = width > 0 && width < remToPx(COMPACT_WIDTH_THRESHOLD_REM);
   const isAdmin = user?.role === "ADMIN" || user?.role === "AvPowerUser";
   const features = currentState?.features ?? [];
   const aiConfigured = currentState?.features.includes("ai-tracking") ?? false;
@@ -223,30 +224,46 @@ export function CameraWidget({ enabled = true, forceSelectedId }: CameraWidgetPr
     ),
   };
 
+  // Before the first measurement there is nothing to decide with, so show the plain preview for that instant.
+  const sections = describeCameraSections(controlProps);
+  const layout =
+    bodySize.width > 0
+      ? computeCameraLayout({
+          widthRem: pxToRem(bodySize.width),
+          heightRem: pxToRem(bodySize.height),
+          presetCount: sections.presetCount,
+          hasPad: sections.hasPad,
+          secondaryRem: sections.secondaryRem,
+        })
+      : null;
+  const isCompact = layout === null || layout.mode === "compact";
+
   return (
-    <div data-testid={TEST_ID_CAMERA_WIDGET} data-state={isCompact ? "compact" : "full"} ref={containerRef} className="full-height">
+    <div data-testid={TEST_ID_CAMERA_WIDGET} data-state={isCompact ? "compact" : "full"} data-layout={layout?.mode ?? "compact"} className="full-height">
       <WidgetContainer title="Camera" connections={connections}>
-        {isCompact ? (
-          <div className="preview-video-container" data-testid={TEST_ID_CAMERA_PREVIEW} onClick={() => setModalOpen(true)}>
-            <img ref={imgRef} className="preview-video" alt="Camera preview" style={status !== "streaming" ? { display: "none" } : undefined} />
-            {currentState && !currentState.connected && (
-              <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
-                Camera Offline
-              </div>
-            )}
-            {status !== "streaming" && currentState?.connected && (
-              <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
-                Connecting…
-              </div>
-            )}
-          </div>
-        ) : (
-          <CameraControls {...controlProps} />
-        )}
+        <div ref={bodyRef} className="camera-widget-body">
+          {isCompact || layout === null || layout.mode === "compact" ? (
+            <div className="preview-video-container" data-testid={TEST_ID_CAMERA_PREVIEW} onClick={() => setModalOpen(true)}>
+              <img ref={imgRef} className="preview-video" alt="Camera preview" style={status !== "streaming" ? { display: "none" } : undefined} />
+              {currentState && !currentState.connected && (
+                <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
+                  Camera Offline
+                </div>
+              )}
+              {status !== "streaming" && currentState?.connected && (
+                <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
+                  Connecting…
+                </div>
+              )}
+            </div>
+          ) : (
+            <CameraControls {...controlProps} layout={layout.mode} videoMaxWidthRem={layout.videoMaxWidthRem ?? 0} />
+          )}
+        </div>
       </WidgetContainer>
 
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} size="large" header="Camera Control">
-        <CameraControls {...controlProps} />
+        <CameraModalContent {...controlProps} />
       </Modal>
     </div>
   );

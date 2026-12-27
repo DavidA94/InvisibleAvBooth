@@ -19,3 +19,8 @@ export function rootFontSizePx(): number {
 export function remToPx(rem: number): number {
   return rem * rootFontSizePx();
 }
+
+/** Convert px to rem at the CURRENT root font size. The inverse of `remToPx`; use it to compare a measured size against a rem threshold. */
+export function pxToRem(px: number): number {
+  return px / rootFontSizePx();
+}

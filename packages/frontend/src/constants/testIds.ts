@@ -338,6 +338,11 @@ export const TEST_ID_CAMERA_TOGGLE_ROW = "camera-toggle-row";
 export const TEST_ID_CAMERA_GRID_OVERLAY = "camera-grid-overlay";
 export const TEST_ID_CAMERA_RESET_PTZ_BUTTON = "camera-reset-ptz-button";
 export const TEST_ID_CAMERA_RESET_PTZ_HINT = "camera-reset-ptz-hint";
+export const TEST_ID_CAMERA_SELECTOR_AREA = "camera-selector-area";
+export const TEST_ID_CAMERA_PRESETS = "camera-presets";
+export const TEST_ID_CAMERA_PAD = "camera-pad";
+export const TEST_ID_CAMERA_SECONDARY = "camera-secondary";
+export const TEST_ID_CAMERA_MODAL_BODY = "camera-modal-body";
 export const TEST_ID_PTZ_JOYSTICK = "ptz-joystick";
 export const TEST_ID_PTZ_JOYSTICK_DOT = "ptz-joystick-dot";
 

@@ -1,8 +1,10 @@
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { IonToggle, IonIcon, IonButton, IonSpinner } from "@ionic/react";
 import { searchOutline } from "ionicons/icons";
 import { PtzJoystick } from "./PtzJoystick";
 import type { CameraFeature, CameraPreset } from "@invisible-av-booth/shared";
+import { secondaryBlockRem } from "../../utils/cameraLayout";
+import type { CameraLayoutMode } from "../../utils/cameraLayout";
 import { Slider } from "@mui/material";
 import {
   TEST_ID_CAMERA_CONTROLS,
@@ -15,9 +17,17 @@ import {
   TEST_ID_CAMERA_GRID_OVERLAY,
   TEST_ID_CAMERA_RESET_PTZ_BUTTON,
   TEST_ID_CAMERA_RESET_PTZ_HINT,
+  TEST_ID_CAMERA_SELECTOR_AREA,
+  TEST_ID_CAMERA_PRESETS,
+  TEST_ID_CAMERA_PAD,
+  TEST_ID_CAMERA_SECONDARY,
 } from "../../constants/testIds";
 
 export interface CameraControlsProps {
+  /** Which arrangement to use (from `computeCameraLayout`). Compact never reaches this component: it is the widget's preview-only view. */
+  layout: Exclude<CameraLayoutMode, "compact">;
+  /** Largest width of the 16:9 video, in rem, so the video and the rows around it fit the space (from `computeCameraLayout`). */
+  videoMaxWidthRem: number;
   /** Ref to the img element for MJPEG preview */
   imgRef: RefObject<HTMLImageElement | null>;
   /** Preview connection status */
@@ -67,7 +77,7 @@ export interface CameraControlsProps {
   resetPtzPending?: boolean;
   /** Short explanation shown next to the button when it is disabled because something is live. */
   resetPtzDisabledReason?: string;
-  /** Optional camera selector dropdown rendered at the top of the right column */
+  /** Optional camera selector dropdown, at the top of the side column (wide) or of the stack (stacked) */
   cameraSelector?: ReactNode;
 }
 
@@ -75,7 +85,43 @@ function hasFeature(features: CameraFeature[], f: CameraFeature): boolean {
   return features.includes(f);
 }
 
+/**
+ * Which sections of the controls exist for this camera, user and state. The ONE place that decides it: the
+ * component renders from it and the widget feeds it to `computeCameraLayout`, so the space the layout reserves
+ * always matches what is drawn.
+ */
+export function describeCameraSections(
+  props: Pick<CameraControlsProps, "features" | "aiConfigured" | "aiTracking" | "isAdmin" | "presets"> & { onResetPtz?: (() => void) | undefined },
+): {
+  hasJoystick: boolean;
+  hasZoom: boolean;
+  hasPad: boolean;
+  hasSecondary: boolean;
+  /** Height of the secondary block in rem, for the layout function. */
+  secondaryRem: number;
+  presetCount: number;
+} {
+  const hasJoystick = hasFeature(props.features, "pan") || hasFeature(props.features, "tilt");
+  const hasZoom = hasFeature(props.features, "zoom");
+  const hasFocus = hasFeature(props.features, "focus");
+  const hasAiTracking = props.aiConfigured && hasFeature(props.features, "ai-tracking");
+  const showFocus = props.isAdmin && hasFocus;
+  // Auto Focus, AI Tracking, and (while AI Tracking is on) AI Zooming and AI Tilting.
+  const toggleCount = props.isAdmin ? (hasFocus ? 1 : 0) + (hasAiTracking ? 1 : 0) + (hasAiTracking && props.aiTracking ? 2 : 0) : 0;
+  const secondaryRem = secondaryBlockRem({ reset: props.onResetPtz !== undefined, focus: showFocus, toggleCount });
+  return {
+    hasJoystick,
+    hasZoom,
+    hasPad: hasJoystick || hasZoom,
+    hasSecondary: secondaryRem > 0,
+    secondaryRem,
+    presetCount: props.presets.length,
+  };
+}
+
 export function CameraControls({
+  layout,
+  videoMaxWidthRem,
   imgRef,
   previewStatus,
   connected,
@@ -113,39 +159,98 @@ export function CameraControls({
 }: CameraControlsProps): ReactNode {
   const hasPan = hasFeature(features, "pan");
   const hasTilt = hasFeature(features, "tilt");
-  const hasZoom = hasFeature(features, "zoom");
   const hasFocus = hasFeature(features, "focus");
   const hasAiTracking = aiConfigured && hasFeature(features, "ai-tracking");
-  const showJoystick = hasPan || hasTilt;
+  const { hasJoystick, hasZoom, hasPad, hasSecondary } = describeCameraSections({ features, aiConfigured, aiTracking, isAdmin, presets, onResetPtz });
+  const showFocusRow = isAdmin && hasFocus;
+  const showToggles = isAdmin && (hasFocus || hasAiTracking);
+
+  // The video width is computed at runtime from the measured space (cameraLayout.ts), which CSS cannot derive on its
+  // own. Passed as a custom property rather than an inline width so the stylesheet still owns the layout (documented
+  // exception to the no-inline-style rule in code-style.md).
+  const layoutStyle = { "--camera-video-max-width": `${videoMaxWidthRem}rem` } as CSSProperties;
 
   return (
-    <div className="camera-controls-layout" data-testid={TEST_ID_CAMERA_CONTROLS}>
-      {/* Row 1: Video + Zoom slider + Joystick */}
-      <div className="camera-controls-top">
-        {/* Video Preview */}
-        <div className="camera-controls-video">
-          <div className="preview-video-container" data-testid={TEST_ID_CAMERA_PREVIEW}>
-            <picture className="camera-grid-overlay" data-testid={TEST_ID_CAMERA_GRID_OVERLAY}>
-              <img
-                ref={imgRef}
-                className="preview-video"
-                alt="Camera preview"
-                onClick={onVideoTap ? (e) => onVideoTap(e) : undefined}
-                style={previewStatus !== "streaming" ? { display: "none" } : undefined}
-              />
-            </picture>
-            {!connected && (
-              <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
-                <p className="margin-none text-muted">Camera Offline</p>
+    <div className="camera-layout" data-testid={TEST_ID_CAMERA_CONTROLS} data-layout={layout} style={layoutStyle}>
+      {cameraSelector && (
+        <div className="camera-area-selector" data-testid={TEST_ID_CAMERA_SELECTOR_AREA}>
+          {cameraSelector}
+        </div>
+      )}
+
+      {/* Video: a 16:9 box that fills the width it is given; the framing grid is drawn on the box so it lines up with the picture. */}
+      <div className="camera-area-video camera-controls-video">
+        <div className="preview-video-container camera-video-frame" data-testid={TEST_ID_CAMERA_PREVIEW}>
+          <picture className="camera-grid-overlay" data-testid={TEST_ID_CAMERA_GRID_OVERLAY}>
+            <img
+              ref={imgRef}
+              className="preview-video"
+              alt="Camera preview"
+              onClick={onVideoTap ? (e) => onVideoTap(e) : undefined}
+              style={previewStatus !== "streaming" ? { display: "none" } : undefined}
+            />
+          </picture>
+          {!connected && (
+            <div className="preview-overlay" data-testid={TEST_ID_CAMERA_OFFLINE_OVERLAY}>
+              <p className="margin-none text-muted">Camera Offline</p>
+            </div>
+          )}
+          {connected && previewStatus !== "streaming" && (
+            <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
+              <p className="margin-none text-muted">{previewStatus === "connecting" ? "Connecting…" : "No preview"}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Presets are the safest control for a volunteer, so they are always on screen and never collapse (Req 8.1). */}
+      {presets.length > 0 && (
+        <div className="camera-area-presets camera-controls-presets" role="group" aria-label="Presets" data-testid={TEST_ID_CAMERA_PRESETS}>
+          {presets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`camera-preset-btn ${p.id === activePresetId ? "camera-preset-active" : ""}`}
+              onClick={() => onPresetActivate(p.id)}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Joystick with the zoom slider beside it, the same height. */}
+      {hasPad && (
+        <div className="camera-area-pad camera-pad" data-testid={TEST_ID_CAMERA_PAD}>
+          {hasJoystick && <PtzJoystick onStart={onJoystickStart} onMove={onJoystickMove} onStop={onJoystickStop} disabled={{ pan: !hasPan, tilt: !hasTilt }} />}
+          {hasZoom && (
+            <div className="camera-controls-zoom" data-testid={TEST_ID_CAMERA_ZOOM_SLIDER}>
+              <IonIcon slot="end" icon={searchOutline} className="camera-zoom-icon" />
+              <div className="camera-zoom-track">
+                <Slider
+                  orientation="vertical"
+                  size="medium"
+                  valueLabelDisplay="off"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0}
+                  onChange={(_, newValue) => {
+                    // Map 0-1 user percentage to the camera's actual zoom range
+                    const mapped = zoomMin + (newValue as number) * (zoomMax - zoomMin);
+                    onZoomChange(mapped);
+                  }}
+                />
               </div>
-            )}
-            {connected && previewStatus !== "streaming" && (
-              <div className="preview-overlay" data-testid={TEST_ID_CAMERA_CONNECTING_OVERLAY}>
-                <p className="margin-none text-muted">{previewStatus === "connecting" ? "Connecting…" : "No preview"}</p>
-              </div>
-            )}
-          </div>
-          {/* Reset PTZ sits directly under the video, in the video column, so it never takes height from the presets. */}
+              <span className="camera-zoom-value">{Math.round((zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0) * 100)}%</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Everything else: Reset PTZ, focus and the toggles. Own row so it can never overlap the presets. */}
+      {hasSecondary && (
+        <div className="camera-area-secondary camera-controls-secondary" data-testid={TEST_ID_CAMERA_SECONDARY}>
           {onResetPtz && (
             <div className="camera-reset-ptz-row">
               <IonButton
@@ -166,105 +271,54 @@ export function CameraControls({
               )}
             </div>
           )}
-        </div>
 
-        {/* Joystick + Presets column */}
-        {(showJoystick || presets.length > 0 || cameraSelector) && (
-          <div className="camera-controls-right">
-            {cameraSelector}
-            {showJoystick && (
-              <PtzJoystick onStart={onJoystickStart} onMove={onJoystickMove} onStop={onJoystickStop} disabled={{ pan: !hasPan, tilt: !hasTilt }} />
-            )}
-
-            {/* Presets */}
-            {presets.length > 0 && (
-              <div className="camera-controls-presets">
-                <label className="text-muted text-secondary text-caption">Presets</label>
-                {presets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`camera-preset-btn ${p.id === activePresetId ? "camera-preset-active" : ""}`}
-                    onClick={() => onPresetActivate(p.id)}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Zoom slider (vertical) — between video and joystick */}
-        {hasZoom && (
-          <div className="camera-controls-zoom" data-testid={TEST_ID_CAMERA_ZOOM_SLIDER}>
-            <IonIcon slot="end" icon={searchOutline} className="camera-zoom-icon" /> <br />
-            <Slider
-              orientation="vertical"
-              size="medium"
-              valueLabelDisplay="off"
-              min={0}
-              max={1}
-              step={0.01}
-              value={zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0}
-              onChange={(_, newValue) => {
-                // Map 0-1 user percentage to the camera's actual zoom range
-                const mapped = zoomMin + (newValue as number) * (zoomMax - zoomMin);
-                onZoomChange(mapped);
-              }}
-            />
-            <span className="camera-zoom-value">{Math.round((zoomMax > zoomMin ? (zoom - zoomMin) / (zoomMax - zoomMin) : 0) * 100)}%</span>
-          </div>
-        )}
-      </div>
-
-      {/* Row 2: Focus bar (width of video) */}
-      {isAdmin && hasFocus && (
-        <div className="camera-controls-focus" data-testid={TEST_ID_CAMERA_FOCUS_SLIDER}>
-          <label className="text-muted text-secondary text-caption">Focus</label>
-          <Slider
-            size="small"
-            valueLabelDisplay="auto"
-            min={0}
-            max={1}
-            step={0.01}
-            value={focusMax > focusMin ? (focus - focusMin) / (focusMax - focusMin) : 0}
-            valueLabelFormat={(v) => `${Math.round(v * 100)}%`}
-            disabled={autoFocus}
-            onChange={(_, newValue) => {
-              const mapped = focusMin + (newValue as number) * (focusMax - focusMin);
-              onFocusChange(mapped);
-            }}
-          />
-        </div>
-      )}
-
-      {/* Row 3-4: Toggles (two-column grid) */}
-      {isAdmin && (hasFocus || hasAiTracking) && (
-        <div className="camera-controls-toggles" data-testid={TEST_ID_CAMERA_TOGGLE_ROW}>
-          {hasFocus && (
-            <label className="camera-toggle-item">
-              <IonToggle checked={autoFocus} onIonChange={(e) => onAutoFocusChange(e.detail.checked)} />
-              Auto Focus
-            </label>
+          {showFocusRow && (
+            <div className="camera-controls-focus" data-testid={TEST_ID_CAMERA_FOCUS_SLIDER}>
+              <label className="text-muted text-secondary text-caption">Focus</label>
+              <Slider
+                size="small"
+                valueLabelDisplay="auto"
+                min={0}
+                max={1}
+                step={0.01}
+                value={focusMax > focusMin ? (focus - focusMin) / (focusMax - focusMin) : 0}
+                valueLabelFormat={(v) => `${Math.round(v * 100)}%`}
+                disabled={autoFocus}
+                onChange={(_, newValue) => {
+                  const mapped = focusMin + (newValue as number) * (focusMax - focusMin);
+                  onFocusChange(mapped);
+                }}
+              />
+            </div>
           )}
-          {hasAiTracking && (
-            <label className="camera-toggle-item">
-              <IonToggle checked={aiTracking} onIonChange={(e) => onAiTrackingChange(e.detail.checked)} />
-              AI Tracking
-            </label>
-          )}
-          {hasAiTracking && aiTracking && (
-            <label className="camera-toggle-item">
-              <IonToggle checked={aiZoom} onIonChange={(e) => onAiZoomChange(e.detail.checked)} />
-              AI Zooming
-            </label>
-          )}
-          {hasAiTracking && aiTracking && (
-            <label className="camera-toggle-item">
-              <IonToggle checked={aiTilt} onIonChange={(e) => onAiTiltChange(e.detail.checked)} />
-              AI Tilting
-            </label>
+
+          {showToggles && (
+            <div className="camera-controls-toggles" data-testid={TEST_ID_CAMERA_TOGGLE_ROW}>
+              {hasFocus && (
+                <label className="camera-toggle-item">
+                  <IonToggle checked={autoFocus} onIonChange={(e) => onAutoFocusChange(e.detail.checked)} />
+                  Auto Focus
+                </label>
+              )}
+              {hasAiTracking && (
+                <label className="camera-toggle-item">
+                  <IonToggle checked={aiTracking} onIonChange={(e) => onAiTrackingChange(e.detail.checked)} />
+                  AI Tracking
+                </label>
+              )}
+              {hasAiTracking && aiTracking && (
+                <label className="camera-toggle-item">
+                  <IonToggle checked={aiZoom} onIonChange={(e) => onAiZoomChange(e.detail.checked)} />
+                  AI Zooming
+                </label>
+              )}
+              {hasAiTracking && aiTracking && (
+                <label className="camera-toggle-item">
+                  <IonToggle checked={aiTilt} onIonChange={(e) => onAiTiltChange(e.detail.checked)} />
+                  AI Tilting
+                </label>
+              )}
+            </div>
           )}
         </div>
       )}

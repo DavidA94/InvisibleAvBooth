@@ -1,9 +1,8 @@
 import { useRef, useCallback, useState } from "react";
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { TEST_ID_PTZ_JOYSTICK, TEST_ID_PTZ_JOYSTICK_DOT } from "../../constants/testIds";
-
-const DEAD_ZONE = 0.15;
-const QUANTIZATION = 0.05;
+import { shapeStick } from "../../utils/ptzMath";
+import type { SnapAxis } from "../../utils/ptzMath";
 
 export interface PtzJoystickProps {
   onMove: (pan: number, tilt: number) => void;
@@ -12,15 +11,13 @@ export interface PtzJoystickProps {
   disabled?: { pan?: boolean; tilt?: boolean } | undefined;
 }
 
-function quantize(val: number): number {
-  return Math.round(val / QUANTIZATION) * QUANTIZATION;
-}
-
 export function PtzJoystick({ onMove, onStart, onStop, disabled }: PtzJoystickProps): ReactNode {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dotPos, setDotPos] = useState({ x: 0, y: 0 });
   const activeRef = useRef(false);
   const lastEmitted = useRef({ pan: 0, tilt: 0 });
+  // Axis-snap state carried between pointer moves: it is what gives the snap its hysteresis (see shapeStick).
+  const snapRef = useRef<SnapAxis>(null);
 
   const computeSpeed = useCallback(
     (clientX: number, clientY: number) => {
@@ -41,16 +38,14 @@ export function PtzJoystick({ onMove, onStart, onStop, disabled }: PtzJoystickPr
         dy /= dist;
       }
 
+      // The dot follows the finger exactly; only the speed sent to the camera is shaped.
       setDotPos({ x: dx, y: dy });
 
-      // Dead zone
-      if (dist < DEAD_ZONE) return { pan: 0, tilt: 0 };
-
-      // Scale from dead zone edge to 1
-      const scaled = (dist - DEAD_ZONE) / (1 - DEAD_ZONE);
-      const angle = Math.atan2(dy, dx);
-      let pan = quantize(Math.cos(angle) * scaled);
-      let tilt = quantize(-Math.sin(angle) * scaled); // invert Y
+      // Dead zone, expo curve and axis snap live in shapeStick so they can be tested and tuned apart from the UI.
+      const shaped = shapeStick(dx, dy, snapRef.current);
+      snapRef.current = shaped.snap;
+      let pan = shaped.pan;
+      let tilt = shaped.tilt;
 
       if (disabled?.pan) pan = 0;
       if (disabled?.tilt) tilt = 0;
@@ -105,6 +100,7 @@ export function PtzJoystick({ onMove, onStart, onStop, disabled }: PtzJoystickPr
     }
     setDotPos({ x: 0, y: 0 });
     lastEmitted.current = { pan: 0, tilt: 0 };
+    snapRef.current = null;
   }, [onStop]);
 
   return (

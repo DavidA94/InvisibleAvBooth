@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { remToPx, rootFontSizePx } from "./rem";
+import { pxToRem, remToPx, rootFontSizePx } from "./rem";
 
 afterEach(() => {
   document.documentElement.style.fontSize = "";
@@ -21,5 +21,11 @@ describe("rem helpers", () => {
   it("falls back to 16 when the root size cannot be read", () => {
     document.documentElement.style.fontSize = "not-a-size";
     expect(rootFontSizePx()).toBeGreaterThan(0);
+  });
+});
+
+describe("pxToRem", () => {
+  it("is the inverse of remToPx at the current root font size", () => {
+    expect(pxToRem(remToPx(12.5))).toBeCloseTo(12.5, 10);
   });
 });

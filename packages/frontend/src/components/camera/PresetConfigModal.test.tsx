@@ -14,6 +14,11 @@ vi.mock("../../hooks/useResizeObserver", () => ({
   useResizeObserver: () => 300,
 }));
 
+// The embedded CameraWidget measures its content area; a small one shows the preview only.
+vi.mock("../../hooks/useElementSize", () => ({
+  useElementSize: () => ({ width: 300, height: 300 }),
+}));
+
 describe("PresetConfigModal", () => {
   const onClose = vi.fn();
   const onSave = vi.fn();

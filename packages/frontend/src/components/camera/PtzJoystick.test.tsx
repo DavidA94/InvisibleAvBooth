@@ -141,4 +141,48 @@ describe("PtzJoystick", () => {
     expect(onStart).not.toHaveBeenCalled();
     expect(onMove).not.toHaveBeenCalled();
   });
+
+  describe("response shaping (Req 5.18)", () => {
+    it("is gentle at half deflection and full speed at the edge (expo curve)", () => {
+      const { joystick } = renderJoystick();
+      // Center (100,100), radius 100. Half deflection along the pan axis.
+      fireEvent.pointerDown(joystick, { clientX: 150, clientY: 100, pointerId: 1 });
+      const halfPan = onStart.mock.calls[0]![0] as number;
+      expect(halfPan).toBeGreaterThan(0);
+      expect(halfPan).toBeLessThan(0.3); // a linear stick would give about 0.41 after the dead zone
+
+      fireEvent.pointerUp(joystick, { pointerId: 1 });
+      onStart.mockClear();
+      fireEvent.pointerDown(joystick, { clientX: 200, clientY: 100, pointerId: 1 });
+      expect(onStart.mock.calls[0]![0]).toBeCloseTo(1, 5);
+    });
+
+    it("keeps a nearly horizontal drag level: tilt is zero", () => {
+      const { joystick } = renderJoystick();
+      // 8 degrees above horizontal at 80% deflection.
+      fireEvent.pointerDown(joystick, { clientX: 100 + 80 * Math.cos(0.14), clientY: 100 - 80 * Math.sin(0.14), pointerId: 1 });
+      const [pan, tilt] = onStart.mock.calls[0]! as [number, number];
+      expect(pan).toBeGreaterThan(0);
+      expect(tilt).toBe(0);
+    });
+
+    it("a clear diagonal drag moves both axes", () => {
+      const { joystick } = renderJoystick();
+      fireEvent.pointerDown(joystick, { clientX: 100 + 70, clientY: 100 - 70, pointerId: 1 });
+      const [pan, tilt] = onStart.mock.calls[0]! as [number, number];
+      expect(pan).toBeGreaterThan(0);
+      expect(tilt).toBeGreaterThan(0);
+    });
+
+    it("forgets the axis snap when the finger lifts, so the next drag starts free", () => {
+      const { joystick } = renderJoystick();
+      fireEvent.pointerDown(joystick, { clientX: 100 + 80 * Math.cos(0.2), clientY: 100 - 80 * Math.sin(0.2), pointerId: 1 }); // snapped
+      fireEvent.pointerUp(joystick, { pointerId: 1 });
+      onStart.mockClear();
+      // 14 degrees: outside the plain snap cone, inside the hysteresis cone. Free after a lift.
+      const radians = (14 * Math.PI) / 180;
+      fireEvent.pointerDown(joystick, { clientX: 100 + 80 * Math.cos(radians), clientY: 100 - 80 * Math.sin(radians), pointerId: 1 });
+      expect((onStart.mock.calls[0]! as [number, number])[1]).toBeGreaterThan(0);
+    });
+  });
 });

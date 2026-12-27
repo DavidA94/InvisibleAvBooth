@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { INITIAL_OBS_STATE } from "../../store/obsSlice";
 import type { ReactNode } from "react";
@@ -67,9 +67,14 @@ vi.mock("../../providers/SocketProvider", () => ({
   useSocket: () => ({ emit: mockEmit, on: vi.fn(), off: vi.fn() }),
 }));
 
-let mockWidth = 600;
-vi.mock("../../hooks/useResizeObserver", () => ({
-  useResizeObserver: () => mockWidth,
+// The widget picks its layout from the measured size of its content area (width AND height). Default: a typical
+// tablet widget (about 6x4 cells, 800 x 480 px), which is the wide layout. Tests that need the preview-only view set a
+// small size.
+const WIDE_SIZE = { width: 800, height: 480 };
+const COMPACT_SIZE = { width: 300, height: 300 };
+let mockSize = WIDE_SIZE;
+vi.mock("../../hooks/useElementSize", () => ({
+  useElementSize: () => mockSize,
 }));
 
 // Mock WidgetContainer to just render children and connection labels
@@ -104,7 +109,7 @@ const CAMERA_STATE: CameraState = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockWidth = 600;
+  mockSize = WIDE_SIZE;
   useStore.setState({
     cameraStates: { cam1: CAMERA_STATE },
     user: { id: "u1", username: "admin", role: "ADMIN" },
@@ -132,7 +137,7 @@ describe("CameraWidget", () => {
   });
 
   it("hides controls in compact mode", () => {
-    mockWidth = 400;
+    mockSize = COMPACT_SIZE;
     render(<CameraWidget />);
     expect(screen.queryByTestId(TEST_ID_CAMERA_CONTROLS)).not.toBeInTheDocument();
   });
@@ -222,7 +227,7 @@ describe("CameraWidget", () => {
   });
 
   it("modal Close button closes modal", () => {
-    mockWidth = 400;
+    mockSize = COMPACT_SIZE;
     render(<CameraWidget />);
     fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
     expect(screen.getByTestId("modal-container")).toBeInTheDocument();
@@ -231,7 +236,7 @@ describe("CameraWidget", () => {
   });
 
   it("modal content click does not close modal", () => {
-    mockWidth = 400;
+    mockSize = COMPACT_SIZE;
     render(<CameraWidget />);
     fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
     fireEvent.click(screen.getByTestId("modal-container"));
@@ -322,14 +327,14 @@ describe("CameraWidget", () => {
   });
 
   it("opens modal on preview click in compact mode", () => {
-    mockWidth = 400;
+    mockSize = COMPACT_SIZE;
     render(<CameraWidget />);
     fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
     expect(screen.getByTestId("modal-container")).toBeInTheDocument();
   });
 
   it("closes modal on backdrop click", () => {
-    mockWidth = 400;
+    mockSize = COMPACT_SIZE;
     render(<CameraWidget />);
     fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
     fireEvent.click(screen.getByTestId("modal-backdrop"));
@@ -354,12 +359,12 @@ describe("CameraWidget", () => {
     expect(localStorage.getItem("camera-widget-selected")).toBe("cam2");
   });
 
-  it("does not render controls when width is 0 (not yet measured)", () => {
-    mockWidth = 0;
+  it("shows the plain preview, not the controls, until the size has been measured", () => {
+    mockSize = { width: 0, height: 0 };
     render(<CameraWidget />);
-    // width=0 means isCompact is false (0 > 0 is false), so !isCompact is true = controls show
-    // This is correct behavior: before measurement, show controls
-    expect(screen.getByTestId(TEST_ID_CAMERA_CONTROLS)).toBeInTheDocument();
+    // Nothing to decide the layout with yet, so the widget shows the preview for that instant instead of guessing.
+    expect(screen.queryByTestId(TEST_ID_CAMERA_CONTROLS)).not.toBeInTheDocument();
+    expect(screen.getByTestId(TEST_ID_CAMERA_PREVIEW)).toBeInTheDocument();
   });
 
   it("renders nothing when no cameras available", () => {
@@ -577,6 +582,103 @@ describe("CameraWidget", () => {
       expect(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON)).toBeDisabled();
       expect(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON)).toHaveAttribute("data-state", "pending");
       expect(screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_HINT)).toHaveTextContent("re-homing");
+    });
+  });
+
+  describe("layout (video-control-and-preview Req 4.4, 4.5, 8.1)", () => {
+    const PRESETS: CameraState["presets"] = ["Wide", "Pulpit", "Choir"].map((name, index) => ({
+      id: `p${index}`,
+      name,
+      sortOrder: index,
+      storedOnCamera: false,
+      cameraPresetSlot: null,
+      pan: 0,
+      tilt: 0,
+      zoom: 0,
+      focus: null,
+      autoFocus: true,
+      aiTracking: false,
+      aiTilt: false,
+      aiZoom: false,
+    }));
+
+    function withPresets(): void {
+      useStore.setState({ cameraStates: { cam1: { ...CAMERA_STATE, presets: PRESETS } } });
+    }
+
+    it.each`
+      scenario                         | size                           | expectedLayout | expectedState
+      ${"a tablet landscape widget"}   | ${{ width: 800, height: 480 }} | ${"wide"}      | ${"full"}
+      ${"a tall narrow widget"}        | ${{ width: 350, height: 640 }} | ${"stacked"}   | ${"full"}
+      ${"a small widget"}              | ${{ width: 300, height: 300 }} | ${"compact"}   | ${"compact"}
+      ${"before it has been measured"} | ${{ width: 0, height: 0 }}     | ${"compact"}   | ${"compact"}
+    `("$scenario uses the $expectedLayout layout", ({ size, expectedLayout, expectedState }) => {
+      withPresets();
+      mockSize = size;
+      render(<CameraWidget />);
+      expect(screen.getByTestId(TEST_ID_CAMERA_WIDGET)).toHaveAttribute("data-layout", expectedLayout);
+      expect(screen.getByTestId(TEST_ID_CAMERA_WIDGET)).toHaveAttribute("data-state", expectedState);
+    });
+
+    it("shows everything in the widget when it fits, without needing the modal", () => {
+      withPresets();
+      mockSize = { width: 350, height: 640 };
+      render(<CameraWidget />);
+      expect(screen.getByTestId(TEST_ID_CAMERA_CONTROLS)).toHaveAttribute("data-layout", "stacked");
+      expect(screen.getByTestId(TEST_ID_PTZ_JOYSTICK)).toBeInTheDocument();
+      expect(screen.getByTestId(TEST_ID_CAMERA_ZOOM_SLIDER)).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Presets" })).toBeInTheDocument();
+      expect(screen.getByTestId(TEST_ID_CAMERA_SELECT)).toBeInTheDocument();
+      expect(screen.getByTestId(TEST_ID_CAMERA_FOCUS_SLIDER)).toBeInTheDocument();
+    });
+
+    it.each`
+      layout       | size
+      ${"wide"}    | ${{ width: 800, height: 480 }}
+      ${"stacked"} | ${{ width: 350, height: 640 }}
+    `("every preset is on screen in the $layout layout, at a usable size", ({ size }) => {
+      withPresets();
+      mockSize = size;
+      render(<CameraWidget />);
+      const group = screen.getByRole("group", { name: "Presets" });
+      expect(Array.from(group.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["Wide", "Pulpit", "Choir"]);
+    });
+
+    it("tells the layout how wide the video may be, and sets it as a custom property", () => {
+      mockSize = { width: 800, height: 480 };
+      render(<CameraWidget />);
+      const value = screen.getByTestId(TEST_ID_CAMERA_CONTROLS).style.getPropertyValue("--camera-video-max-width");
+      expect(value).toMatch(/^[\d.]+rem$/);
+      expect(parseFloat(value)).toBeGreaterThanOrEqual(11);
+    });
+
+    it("keeps Reset PTZ in its own area, never inside the presets", () => {
+      withPresets();
+      useStore.setState({ cameraStates: { cam1: { ...CAMERA_STATE, presets: PRESETS, capabilities: { tapToCenter: true } } } });
+      render(<CameraWidget />);
+      const resetButton = screen.getByTestId(TEST_ID_CAMERA_RESET_PTZ_BUTTON);
+      expect(screen.getByRole("group", { name: "Presets" }).contains(resetButton)).toBe(false);
+      expect(resetButton.closest(".camera-area-secondary")).not.toBeNull();
+    });
+
+    it("the modal picks its own layout from its own width: stacked when narrow", () => {
+      withPresets();
+      mockSize = { width: 300, height: 300 }; // widget compact; the same measured size reaches the modal
+      render(<CameraWidget />);
+      fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
+      const controls = within(screen.getByTestId("modal-container")).getByTestId(TEST_ID_CAMERA_CONTROLS);
+      expect(controls).toHaveAttribute("data-layout", "stacked");
+      expect(within(controls).getByTestId(TEST_ID_PTZ_JOYSTICK)).toBeInTheDocument();
+      expect(within(controls).getByRole("group", { name: "Presets" })).toBeInTheDocument();
+    });
+
+    it("the modal is wide when it is wide", () => {
+      withPresets();
+      mockSize = { width: 300, height: 300 };
+      render(<CameraWidget />);
+      mockSize = { width: 900, height: 700 };
+      fireEvent.click(screen.getByTestId(TEST_ID_CAMERA_PREVIEW));
+      expect(within(screen.getByTestId("modal-container")).getByTestId(TEST_ID_CAMERA_CONTROLS)).toHaveAttribute("data-layout", "wide");
     });
   });
 });
