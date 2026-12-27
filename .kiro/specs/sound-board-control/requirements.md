@@ -269,7 +269,7 @@ _(Revised Nov 2026 — the original suppress-in/throttle-out model hid the mixer
 #### Acceptance Criteria
 
 1. WHEN the number of configured channels exceeds the number of channel strips that fit in the available width, THE final visible strip slot SHALL be replaced with a **pagination control**. Pagination SHALL NOT appear when all channels fit.
-2. THE number of channels visible per page SHALL be `(strips that fit) − 1` when pagination is present (the last slot is the pagination control), computed from available width via `ResizeObserver`.
+2. THE number of channels visible per page SHALL be `(slots) − 1` when pagination is present (the last slot is the pagination control), computed from available width via `ResizeObserver`. _(Revised Nov 2026.)_ The number of slots SHALL be **one per grid column the widget spans**, EXCEPT that a strip SHALL never be narrower than the width its contents actually need (measured in the browser): WHEN that width is more than a column gives (e.g. pixel-sized parts that do not shrink with the dashboard's scaling), a channel SHALL take more than one column and the pages SHALL re-flow with fewer channels each. No part of a strip (fader, meters, mute) SHALL extend outside its strip.
 3. On the **first page**, THE pagination control SHALL be a single button labeled to advance to the next range, e.g., "See channels 4–6 of 9".
 4. On a **middle page** (both a previous and a next range exist), THE pagination control SHALL show two buttons: the previous-range button (e.g., "See channels 1–3 of 9") and the next-range button (e.g., "See channels 7–9 of 9").
 5. On the **first page** only the next-range button is applicable; on the **last page** only the previous-range button is applicable.

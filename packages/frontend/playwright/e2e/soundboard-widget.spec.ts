@@ -6,6 +6,21 @@ import { TEST_ID_LOGIN_USERNAME, TEST_ID_LOGIN_PASSWORD, TEST_ID_LOGIN_SUBMIT } 
 const volunteerLogin = authLoginSuccess({ role: "AvVolunteer" });
 const powerUserLogin = authLoginSuccess({ role: "AvPowerUser" });
 
+/** A mixer with `count` channels named "Channel n", for the pagination and layout tests. */
+function manyChannelsState(count: number): Record<string, unknown> {
+  return mixerState({
+    channelCount: count,
+    channels: Array.from({ length: count }, (_, index) => ({
+      channel: index + 1,
+      name: `Channel ${index + 1}`,
+      fader: 0.5,
+      faderDb: -10,
+      muted: false,
+      gainDb: 0,
+    })),
+  });
+}
+
 function mixerState(overrides: Record<string, unknown> = {}) {
   return {
     mixerId: "mix1",
@@ -62,7 +77,7 @@ async function setupSocket(page: Page, initial = [mixerState()]): Promise<{ last
   return { lastSet: () => lastSet, lastPresetActivate: () => lastPresetActivate };
 }
 
-async function setupDashboard(page: Page): Promise<void> {
+async function setupDashboard(page: Page, colSpan = 7, rowSpan = 5): Promise<void> {
   await page.route("**/api/dashboards", async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "default", name: "Main", description: "" }]) });
   });
@@ -72,7 +87,7 @@ async function setupDashboard(page: Page): Promise<void> {
       contentType: "application/json",
       body: JSON.stringify({
         version: 1,
-        cells: [{ widgetId: "soundboard", title: "Sound Board", col: 0, row: 0, colSpan: 7, rowSpan: 5, roleMinimum: "AvVolunteer" }],
+        cells: [{ widgetId: "soundboard", title: "Sound Board", col: 0, row: 0, colSpan, rowSpan, roleMinimum: "AvVolunteer" }],
       }),
     });
   });
@@ -185,5 +200,67 @@ test.describe("Sound Board widget", () => {
     // Fader + mute remain (core controls).
     await expect(page.getByTestId("mixer-vertical-fader-1")).toBeVisible();
     await expect(page.getByTestId("mixer-mute-button-1")).toBeVisible();
+  });
+});
+
+test.describe("Sound Board widget: channels per grid column (Req 5.6, 13)", () => {
+  /** Opens a dashboard with a sound board `columns` wide and 10 channels, as a power user (the Gain button makes strips widest). */
+  async function openSoundBoard(page: Page, columns: number, viewport: { width: number; height: number }): Promise<void> {
+    await page.setViewportSize(viewport);
+    await routeAuthLogin(page, powerUserLogin);
+    await routeAuthCheck(page, powerUserLogin);
+    await setupDashboard(page, columns, 5);
+    await setupSocket(page, [manyChannelsState(10)]);
+    await loginAndNavigate(page);
+    await expect(page.getByTestId("soundboard-channel-strip-1")).toBeVisible();
+  }
+
+  /** The widest any part of a strip reaches past that strip's own edges, in rem. Zero or less means nothing spills out. */
+  async function worstSpillRem(page: Page): Promise<number> {
+    return page.evaluate(() => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      let worst = -Infinity;
+      for (const strip of Array.from(document.querySelectorAll<HTMLElement>(".soundboard-channel-strip"))) {
+        const box = strip.getBoundingClientRect();
+        for (const element of Array.from(strip.querySelectorAll<HTMLElement>("*"))) {
+          const rect = element.getBoundingClientRect();
+          if (rect.width === 0) continue;
+          worst = Math.max(worst, rect.right - box.right, box.left - rect.left);
+        }
+      }
+      return worst / rem;
+    });
+  }
+
+  const stripCount = (page: Page): Promise<number> => page.locator(".soundboard-channel-strip").count();
+
+  for (const columns of [3, 4, 5, 7]) {
+    test(`a ${columns}-column widget has ${columns} slots: ${columns - 1} channels and the pager`, async ({ page }) => {
+      await openSoundBoard(page, columns, { width: 1920, height: 1080 });
+      expect(await stripCount(page)).toBe(columns - 1);
+      await expect(page.getByTestId("mixer-pagination")).toBeVisible();
+    });
+  }
+
+  for (const columns of [4, 5, 7]) {
+    test(`on a scaled-down screen (1200x650) nothing in a strip spills outside its column in a ${columns}-column widget`, async ({ page }) => {
+      await openSoundBoard(page, columns, { width: 1200, height: 650 });
+      expect(await worstSpillRem(page)).toBeLessThanOrEqual(0.05);
+      expect(await stripCount(page)).toBe(columns - 1);
+    });
+  }
+
+  test("when a strip needs more than a column, it takes more room and the pages re-flow", async ({ page }) => {
+    // Simulates what Ionic/MUI pixel sizes do on a scaled-down screen: every strip needs 9rem, more than a 5-column widget gives per column.
+    await openSoundBoard(page, 5, { width: 1300, height: 700 });
+    expect(await stripCount(page)).toBe(4);
+    await page.addStyleTag({ content: ".soundboard-fader-meter-row { min-width: 9rem; }" });
+    // The widget re-measures its strips whenever its width changes; a shorter window scales the dashboard down, which changes it.
+    await page.setViewportSize({ width: 1300, height: 650 });
+    // 5 columns would be 4 channels + pager. At 9rem per strip fewer fit.
+    await expect.poll(() => stripCount(page)).toBeLessThan(4);
+    expect(await worstSpillRem(page)).toBeLessThanOrEqual(0.05);
+    // Every channel is still reachable: the pager's range label counts the new, smaller pages.
+    await expect(page.getByTestId("mixer-pagination-next")).toContainText("of 10");
   });
 });

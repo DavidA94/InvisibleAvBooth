@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Select from "react-select";
 import { darkSelectStyles } from "../../theme/selectStyles";
@@ -19,7 +19,8 @@ interface StripHandlers {
 }
 import { ChannelStrip } from "./ChannelStrip";
 import { PresetsArea } from "./PresetsArea";
-import { computePaginationLayout, channelsForPage, rangeLabel } from "./pagination";
+import { computePaginationLayout, channelsForPage, rangeLabel, FALLBACK_STRIP_NEED_REM } from "./pagination";
+import { measureStripNeedPx } from "./stripMeasure";
 import { rootFontSizePx } from "../../utils/rem";
 import {
   TEST_ID_SOUNDBOARD_WIDGET,
@@ -101,7 +102,23 @@ export function SoundBoardWidget({ enabled = true, forceSelectedId }: SoundBoard
 
   // Pagination.
   const channelCount = state?.channelCount ?? 0;
-  const layout = computePaginationLayout(width, channelCount, rootFontSizePx());
+  // The strips' real minimum width, measured from the DOM (see stripMeasure.ts / pagination.ts). It is in rem at the CURRENT
+  // root size, so it grows on a scaled-down dashboard where pixel-sized parts of a strip stop shrinking. Re-measured on
+  // every width change (the root size changes with the viewport) and when what a strip contains changes (features, mixer).
+  // A layout effect, so a changed slot count is applied before the browser paints and no strip is ever seen overflowing.
+  const [stripNeedRem, setStripNeedRem] = useState<number>(FALLBACK_STRIP_NEED_REM);
+  const featuresKey = state?.capabilities.features.join() ?? "";
+  const hasStrips = channelCount > 0;
+  useLayoutEffect(() => {
+    const strip = containerRef.current?.querySelector<HTMLElement>(".soundboard-channel-strip");
+    if (!strip) return;
+    const needPx = measureStripNeedPx(strip);
+    if (needPx === null) return;
+    const needRem = needPx / rootFontSizePx();
+    // Ignore changes too small to alter the layout, so measuring can never ping-pong with re-rendering.
+    setStripNeedRem((previous) => (Math.abs(previous - needRem) < 0.02 ? previous : needRem));
+  }, [width, featuresKey, hasStrips, mixerId]);
+  const layout = computePaginationLayout(width, channelCount, rootFontSizePx(), stripNeedRem);
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [mixerId, layout.perPage]);
   const visibleChannels = layout.paginated ? channelsForPage(page, layout.perPage, channelCount) : channelsForPage(0, channelCount || 1, channelCount);

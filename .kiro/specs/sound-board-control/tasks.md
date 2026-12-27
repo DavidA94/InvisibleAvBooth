@@ -247,3 +247,4 @@ All work is committed directly to `main` (no feature branch). `npm run ci` must 
 
 - [x] 60. `usb-trim-follows-gain` (opt-in, default OFF) — every in-app gain write (slider + presets) also sets the channel's USB-return trim to the same dB, clamped to ±18 dB; fire-and-forget, no read-back; external gain changes not mirrored. Feature toggles now reach the driver on hot-reload (`setFeatures`), so they take effect without a restart. Verified end-to-end on XR18V2 fw 1.26.
   - _Requirements: 1.7, 7, 9.7_
+- [x] 61. One channel per grid column, wider when a strip needs it (David): slots = min(grid columns spanned, strips of their measured minimum width that fit) (`pagination.ts`, `stripMeasure.ts`). Fixes meters spilling outside their column on scaled-down screens (1200×650). Unit tests (incl. a property test) and Playwright: one slot per column at 3/4/5/7 columns, nothing spills at 1200×650, and a forced-wide strip re-flows the pages (mutation-tested).

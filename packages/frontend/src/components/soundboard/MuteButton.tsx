@@ -33,6 +33,9 @@ type MuteDisplay = "on" | "off" | "unknown";
  *
  * Mute is exempt from the fader/gain suppression window (a discrete toggle).
  */
+/** The status line for each display state. Exported so the strip-width measurement can use the longest one (stripMeasure.ts). */
+export const MUTE_STATUS_TEXT: Record<MuteDisplay, string> = { on: "Audio: On", off: "Audio: Off", unknown: "Unknown" };
+
 export function MuteButton({ channel, muted, unreconciled = false, onToggle }: MuteButtonProps): ReactNode {
   // The value we optimistically show after a local toggle, or null when we are
   // simply reflecting the backend-reported `muted`.
@@ -89,7 +92,7 @@ export function MuteButton({ channel, muted, unreconciled = false, onToggle }: M
   const effectiveMuted = optimisticMuted ?? muted;
   const display: MuteDisplay = confirmTimedOut || unreconciled ? "unknown" : effectiveMuted ? "off" : "on";
 
-  const statusText = display === "on" ? "Audio: On" : display === "off" ? "Audio: Off" : "Unknown";
+  const statusText = MUTE_STATUS_TEXT[display];
   const dataState = display === "unknown" ? "unknown" : effectiveMuted ? "muted" : "active";
 
   return (
