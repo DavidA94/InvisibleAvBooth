@@ -736,6 +736,8 @@ Same layout as expanded mode but fills the modal content area. Opened from compa
 
 ### ResizeObserver Mode Detection
 
+> **Superseded by "Camera Layout and Joystick Response" below** (three layouts chosen from width and height). The two-mode snippet that follows is kept as history.
+
 ```typescript
 // Thresholds defined in rem, converted at runtime using computed root font size
 const MIN_EXPANDED_WIDTH_REM = 30; // 30rem — enough for video + controls side-by-side
@@ -756,6 +758,81 @@ function useWidgetMode(containerRef: RefObject<HTMLElement>) {
   return mode;
 }
 ```
+
+### Camera Layout and Joystick Response (revision)
+
+_Requirements 2.3, 4.4–4.8, 5.1, 5.3, 5.16, 5.18, 8.1. Added after real use: the preview was small with dead space under it, presets collapsed to nothing at common sizes, the modal on a phone showed a thumbnail, and the camera overshot when steered by eye._
+
+#### What was measured (before)
+
+| Widget              | Size     | Preview          | Space under it | Presets                 |
+| ------------------- | -------- | ---------------- | -------------- | ----------------------- |
+| 4×3                 | 500×372  | 154×87           | 233 px         | 0 px tall (hidden)      |
+| 6×4                 | 756×500  | 410×231          | 217 px         | 0 px tall (hidden)      |
+| 11×5                | 1396×628 | 640×360 (capped) | 216 px         | 128 px                  |
+| phone modal 400×900 | 350 wide | thumbnail ~40 px | n/a            | overlapped by Reset PTZ |
+
+Causes: a fixed 15.6rem-wide side column (the joystick filled it as a 250 px square) plus a 3rem zoom column left the preview what remained; the row was as tall as the joystick column and the 16:9 preview sat at the top; `.preview-video` only had `max-width/max-height`, so it never grew past the 640×360 stream; presets had `max-height` in a flex column that was already full, so they shrank to 0.
+
+#### Layout selection: one pure function
+
+`computeCameraLayout({ widthRem, heightRem | null, hasPresets, hasSecondary })` in `utils/cameraLayout.ts` returns `{ mode: "compact" | "stacked" | "wide", videoMaxWidthRem }`. All numbers are named constants (`WIDE_MIN_ASPECT = 1.3`, `STACKED_MIN_WIDTH_REM = 16`, `MIN_VIDEO_WIDTH_REM = 11`, `MAX_VIDEO_WIDTH_REM = 60`, `MODAL_WIDE_MIN_WIDTH_REM = 40`, and the row heights `SELECTOR_ROW_REM`, `PAD_ROW_REM`, `SIDE_COLUMN_REM`, preset and secondary rows) so they can be tuned in one place. The minimum heights are not separate numbers: they are DERIVED from the rows actually shown plus a minimum-size video, so an administrator (focus slider and toggles) needs a taller widget than a volunteer (Reset PTZ only). `secondaryBlockRem` and `presetsBlockRem` give those row heights. It is a pure function so the thresholds are unit-tested with `it.each` tables and the same function serves the widget and the modal.
+
+`videoMaxWidthRem` is how wide the 16:9 video may be so that video + presets + the fixed rows fit the height (wide: `(height - rowsBelowVideo) * 16 / 9`, capped by the column width; stacked: the same against everything below the video), never above `MAX_VIDEO_WIDTH_REM`. It is written to the layout root as a CSS custom property `--camera-video-max-width` (a documented exception to the no-inline-style rule: a value computed at runtime from measured size, which CSS alone cannot derive without container-size units; container units were avoided because the modal body has no fixed height).
+
+Measurement: a new `useElementSize(ref)` hook returns `{ width, height }` in px (the existing `useResizeObserver` returns width only and its many mocks are left alone). The widget measures an inner body element (the `.widget-content` padding is excluded); the modal measures its own body wrapper and passes `heightRem = null` (its height follows its content, so measuring it would be circular).
+
+Layouts (CSS grid, `data-layout` on the root; `CameraControls` is presentational and receives the chosen layout as a prop):
+
+```
+Wide (landscape, tablet)                    Stacked (portrait / narrow / phone)
+┌───────────────────────┬──────────┐        ┌───────────────────────┐
+│ video (16:9, fills)   │ selector │        │ selector              │
+│                       │ joystick │        │ video (full width)    │
+├───────────────────────┤ + zoom   │        │ presets (wrap)        │
+│ presets (wrap, 2 rows)│          │        │ joystick + zoom       │
+├───────────────────────┤          │        │ Reset PTZ / focus /   │
+│ Reset PTZ / focus /   │          │        │ toggles               │
+│ toggles               │          │        └───────────────────────┘
+└───────────────────────┴──────────┘
+```
+
+Compact (too small for the above): video only, tap opens the modal (unchanged).
+
+Sizing rules: joystick `width: min(100%, 11rem)` square (never below the 7.5rem minimum of Req 5.2), zoom slider the same height as the joystick; the side column of the Wide layout is about 14rem (joystick + zoom + gaps); presets are `grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr))` (6rem, not 7: with 7rem a scrollbar in the narrowest wide column took enough width to drop the grid from two columns to one, which then needed a third row and spilled out of its container; found by the Playwright presets check), 2.75rem buttons, at most two rows visible then scroll; the layout root scrolls vertically (`overflow-y: auto`) if something still does not fit, so no control is ever lost.
+
+Preview source: camera and OBS previews share `buildMjpegArgs`; the constants move to 960×540 at 15 fps. The video element fills its 16:9 box (`width: 100%; height: 100%; object-fit: contain`) inside `.camera-video-frame`, and the 3×3 grid is drawn on that box, so it stays aligned with the picture. The layout root is `height: auto; max-height: 100%` with vertical scroll: stretching it to 100% made the 1fr row absorb the extra height and pushed the presets to the bottom of the widget, recreating the dead space under the video.
+
+#### Joystick response
+
+```
+finger (dx, dy) → dead zone (scaled) → expo curve → axis snap → [usePtzMove] slew-rate limit → quantize → emit
+```
+
+`utils/ptzMath.ts` (pure, property-tested with fast-check) holds the first three steps and the ramp function; `usePtzMove` holds the stateful loop that applies it. Constants live in `utils/ptzTuning.ts`:
+
+| Constant                                             | Value       | Effect                                                         |
+| ---------------------------------------------------- | ----------- | -------------------------------------------------------------- |
+| `DEAD_ZONE`                                          | 0.15        | Radius fraction where nothing moves (unchanged)                |
+| `EXPO` (k)                                           | 0.6         | `(1-k)x + kx³`: gentle near the center, full speed at the edge |
+| `AXIS_SNAP_DEGREES` / `AXIS_SNAP_HYSTERESIS_DEGREES` | 12 / 4      | Near-horizontal/vertical drags move one axis only              |
+| `RAMP_UP_SECONDS` / `RAMP_DOWN_SECONDS`              | 0.35 / 0.15 | Time for speed to go 0 to 1 / 1 to 0                           |
+| `UPDATE_INTERVAL_MS`                                 | 40          | Ramp tick and maximum update rate                              |
+| `QUANTIZATION`                                       | 0.05        | Emit only when this step changes (unchanged)                   |
+
+Why these steps (they are conventions in broadcast PTZ controllers and RC/gimbal sticks, not a formal standard): a dead zone removes tremor and drift; an expo curve gives fine control where most correction happens without losing top speed; axis snap keeps a horizontal pan horizontal; a slew-rate limit makes starts and stops ease in and out, which also means an accidental hard touch cannot jerk the camera to full speed; deceleration is allowed to be faster than acceleration so releasing control feels responsive. Release always stops immediately (not limited), so the dead-man's switch behavior is unchanged.
+
+Why the ramp is in the frontend: it shapes what the person's finger does, needs a ~25 Hz loop, and the backend already applies the speed it is given (`keepAliveMove` sends a VISCA command when the adjusted speed differs). The backend's zoom-adaptive speed (`applyAdaptiveSpeed`) is unchanged. Speed changes are emitted at once on `cts:camera:ptz:move:keepalive` (no new event); the 200 ms keepalive remains as the dead-man's switch.
+
+Not changed (decided with David): double-tap-to-center, no nudge buttons, no undo, no moving indicator for now. Latency of the preview is considered fast enough; no latency work.
+
+#### Test plan
+
+- `computeCameraLayout`: `it.each` tables over the thresholds (just below/above each), height unknown, aspect boundary, `videoMaxWidthRem` never exceeds the column or the height budget.
+- `ptzJoystickMath`: property tests (output within [-1, 1], zero in the dead zone, monotonic in distance, symmetric, expo(1) = 1, snap hysteresis does not flicker).
+- `usePtzMove`: ramp rates up and down, immediate emit on change, no emit when the quantized value is unchanged, stop is immediate and cancels the ramp, keepalive still every 200 ms.
+- `CameraControls`/`CameraWidget`: presets visible in every layout, no overlap, modal uses its own width, compact only when the function says so.
+- Playwright (real layout): preview size and no dead space at 4×3, 6×4, 11×7, a portrait tablet and a 400×900 modal; presets visible (non-zero height) at each size; Reset PTZ does not overlap presets; stacked widget shows every control without the modal when it fits.
 
 ### Virtual Joystick: `PtzJoystick`
 
@@ -1192,3 +1269,20 @@ Row 5 │                               │           │
 ```
 
 Columns 6–9, rows 2–5 remain available for future widgets.
+
+### Camera Layout: What the Build Showed (revision notes)
+
+Measured in a real browser after the change (1280×800 tablet at a 13.4 px root, and others):
+
+| Widget                    | Layout  | Preview (px)                  | Notes                                                                                                                     |
+| ------------------------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 6×4, 1280×800             | wide    | 396×223                       | was 410×231 at a 16 px root, i.e. smaller relative to the widget; the gain is that presets and the rest now fit around it |
+| 6×4, 1920×1080            | wide    | 473×266 (was 410×231)         | presets directly under the video, no dead space                                                                           |
+| 11×7, 1920×1080           | wide    | 960×540 (cap)                 | 112 px free below the content; the cap is the stream's native width                                                       |
+| 4×3 for a volunteer       | wide    | about 13rem wide (was 154 px) | presets visible                                                                                                           |
+| 4×3 for an admin          | compact | n/a                           | an admin's focus slider and toggles need more height than a 4×3 widget has; tap opens the modal                           |
+| 3×5 on a phone-width grid | stacked | 171×96                        | every control visible, no modal needed; the video is small because everything else takes the height                       |
+| 3×3, 3×4                  | compact | n/a                           | too short for the controls; tap opens the modal                                                                           |
+| phone modal 400×900       | stacked | full modal width              | was a thumbnail; Reset PTZ no longer overlaps a preset                                                                    |
+
+Things learned: a flex row stretched the joystick into an oval (fixed with `align-items: flex-start` and an explicit zoom height); the first secondary-controls estimate was one row and under-reserved for an admin by about 4rem; the preset grid dropped to one column when its scrollbar appeared (see above). Horizontal overflow of 2–3 px reported by `scrollWidth` comes from a slider's hover halo and is clipped, not a lost control.

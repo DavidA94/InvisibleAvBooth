@@ -143,7 +143,7 @@ F1–F3 covered in `recording-flow.spec.ts` (4 tests).
 | F31 | Virtual joystick interaction       | Video Req 5.2-5.3 | ❌     | Test: simulate pointer events on `[data-testid="ptz-joystick"]`, verify socket sends `cts:camera:ptz:move:start`. Complex pointer event simulation. |
 | F32 | Zoom slider interaction            | Video Req 5.4     | ❌     | Test: interact with `[data-testid="camera-zoom-slider"]` ion-range, verify `cts:camera:set` with zoom value.                                        |
 | F33 | Preset list display and activation | Video Req 6.1-6.2 | ✅     | `camera-widget.spec.ts` (via compact mode → modal)                                                                                                  |
-| F34 | Compact vs expanded mode           | Video Req 4.4-4.5 | ❌     | Test: render at different viewport sizes, verify mode switch. Requires `page.setViewportSize()`.                                                    |
+| F34 | Compact vs expanded mode           | Video Req 4.4-4.5 | ✅     | `camera-layout.spec.ts`: wide, stacked and compact at tablet, large-tablet, portrait-tablet and phone sizes, plus the modal's own layout.           |
 | F35 | Camera offline state               | Video Req 4.9     | ✅     |                                                                                                                                                     |
 | F36 | Double-tap-to-center               | Video Req 5.9     | ❌     | Test: dispatch two rapid click events on video, verify `cts:camera:ptz:tap-to-center` sent.                                                         |
 

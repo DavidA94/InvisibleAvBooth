@@ -282,3 +282,27 @@ Tests are part of each task's definition of done. Unit tests follow the unit or 
 
 - [x] 78. Rework Reset PTZ after hardware test: Pan-tiltDrive Reset was a no-op on the Tenveo (instant Completion, no sweep). Replace with `ViscaCameraDriver.reinitializePanTilt()` (VISCA standby → power on, wait for power state and for pan/tilt to settle), block joystick/preset/tap-to-center during reset, move the button under the video, add a "re-homing" pending hint, raise framing-grid opacity to 25%.
   - _Requirements: 5.15, 5.16_
+
+---
+
+## Phase 10: Camera Layout, Presets and Joystick Response
+
+_Rationale and measurements: design.md "Camera Layout and Joystick Response (revision)". Requirements 2.3, 4.4–4.8, 5.1, 5.3, 5.16, 5.18, 8.1._
+
+- [x] 79. Spec update — requirements (2.3, 4.4–4.8, 5.1, 5.3, 5.16, new 5.18, 8.1), design section with the measured before-state, layout function, joystick pipeline, tuning table and test plan, this phase.
+  - _Requirements: 2.3, 4, 5, 8_
+
+- [x] 80. Joystick responsiveness (A): send speed changes immediately instead of on the keepalive (`usePtzMove`), keepalive stays as the dead-man's switch; unit tests.
+  - _Requirements: 5.3_
+
+- [x] 81. Layout (A, B): `useElementSize`, `computeCameraLayout`, restructured `CameraControls` (presentational, three layouts, presets always visible, joystick and zoom sized together, Reset PTZ in the secondary row), `CameraWidget` measures the widget body and the modal body; CSS (retire the fixed 15.6rem column); unit tests and Playwright at 4×3, 6×4, 11×7, a portrait tablet and a phone modal.
+  - _Requirements: 4.4–4.8, 5.1, 5.16, 8.1_
+
+- [x] 82. Preview stream (B): 960×540 at 15 fps, quality 70 (`MJPEG_*` constants); video fills its 16:9 box and scales up; update the backend and shared tests that assert the old values.
+  - _Requirements: 2.3, 4.7_
+
+- [x] 83. Gentler joystick (C): `ptzTuning.ts`, `ptzJoystickMath.ts` (dead zone, expo curve, axis snap, with property tests), slew-rate ramp in `usePtzMove`, `PtzJoystick` uses the math; unit tests.
+  - _Requirements: 5.3, 5.18_
+
+- [ ] 84. Manual check with David on the tablet and a phone: preview size and reflow at the sizes used, presets visible, joystick feel (tune `ptzTuning.ts`), record findings in design.md.
+  - _Requirements: 4, 5, 8_
