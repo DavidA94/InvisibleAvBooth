@@ -101,6 +101,15 @@ export const MODAL_WIDE_MIN_WIDTH_REM = 40;
 
 const VIDEO_ASPECT = 16 / 9;
 
+/**
+ * TEMPORARY, for finding the size at which the wide layout should give way to stacked/compact: when true the wide layout
+ * is used at every size, however small. Set it back to false (and remove it) once the switch-over point is chosen.
+ * Below the real minimums the content overflows or scrolls instead of fitting, which is expected while testing.
+ */
+export const FORCE_WIDE_LAYOUT = true;
+/** The smallest video width used when the layout is forced wide into a space too small for the normal minimum. */
+const FORCED_MIN_VIDEO_WIDTH_REM = 4;
+
 /** Height of the focus + toggles block under the video (administrators), including the gap above. Zero when there is nothing to show. */
 export function extrasBlockRem(parts: { focus: boolean; toggleCount: number }): number {
   const focusRow = parts.focus ? FOCUS_ROW_REM : 0;
@@ -134,9 +143,10 @@ export function computeCameraLayout(input: CameraLayoutInput): CameraLayout {
   const presetsFit = !input.hasJoystick || joystickMaxByWidthRem >= JOYSTICK_MIN_REM;
   // Video first: as wide as the width allows, but never so tall that row 2 loses its minimum height.
   const videoByHeightRem = heightRem === null ? Infinity : (heightRem - secondRowGapRem - secondRowMinRem) * VIDEO_ASPECT;
-  const videoRem = Math.min(videoByWidthRem, videoByHeightRem, MAX_VIDEO_WIDTH_REM);
+  const fittedVideoRem = Math.min(videoByWidthRem, videoByHeightRem, MAX_VIDEO_WIDTH_REM);
+  const videoRem = FORCE_WIDE_LAYOUT ? Math.max(fittedVideoRem, FORCED_MIN_VIDEO_WIDTH_REM) : fittedVideoRem;
   const wideFitsShape = heightRem === null ? widthRem >= MODAL_WIDE_MIN_WIDTH_REM : widthRem / heightRem >= WIDE_MIN_ASPECT;
-  if (videoRem >= MIN_VIDEO_WIDTH_REM && presetsFit && wideFitsShape) {
+  if (FORCE_WIDE_LAYOUT || (videoRem >= MIN_VIDEO_WIDTH_REM && presetsFit && wideFitsShape)) {
     // The joystick takes the height left under the video, as large as that allows.
     const leftoverRem = heightRem === null ? MODAL_JOYSTICK_REM : heightRem - (videoRem * 9) / 16 - ROW_GAP_REM;
     const joystickRem = input.hasJoystick ? Math.max(JOYSTICK_MIN_REM, Math.min(leftoverRem, JOYSTICK_MAX_REM, joystickMaxByWidthRem)) : null;
