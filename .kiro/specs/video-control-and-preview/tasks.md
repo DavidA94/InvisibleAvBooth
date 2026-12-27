@@ -306,3 +306,9 @@ _Rationale and measurements: design.md "Camera Layout and Joystick Response (rev
 
 - [ ] 84. Manual check with David on the tablet and a phone: preview size and reflow at the sizes used, presets visible, joystick feel (tune `ptzTuning.ts`), record findings in design.md.
   - _Requirements: 4, 5, 8_
+
+- [x] 85. Rearrange the camera layouts (David), twice: first a controls column beside the video, then (final) two rows. Wide: row 1 is the video with the camera selector stacked over Reset PTZ beside it (administrators' focus and toggles under them, scrolling); row 2 is the presets in two scrolling columns with a square joystick to their right, as large as the height left under the video allows; the zoom slider to the right of both rows at the full height of the widget. The video has first claim on the space. Stacked (phone): selector and Reset PTZ share the top row, the joystick with a single scrolling column of presets beside it, the zoom slider spanning the video and joystick rows only. `computeCameraLayout` now also returns `joystickRem`; `CameraControls` builds the parts once and arranges them two ways; unit tests plus 18 real-browser checks (presets, zoom and joystick placement mutation-tested).
+  - _Requirements: 4.4, 4.5, 4.7, 5.1, 5.16, 8.1_
+
+- [ ] 86. Mobile (stacked) view: revisit with David after he has used the wide layout.
+  - _Requirements: 4.4_

@@ -776,30 +776,37 @@ Causes: a fixed 15.6rem-wide side column (the joystick filled it as a 250 px squ
 
 #### Layout selection: one pure function
 
-`computeCameraLayout({ widthRem, heightRem | null, hasPresets, hasSecondary })` in `utils/cameraLayout.ts` returns `{ mode: "compact" | "stacked" | "wide", videoMaxWidthRem }`. All numbers are named constants (`WIDE_MIN_ASPECT = 1.3`, `STACKED_MIN_WIDTH_REM = 16`, `MIN_VIDEO_WIDTH_REM = 11`, `MAX_VIDEO_WIDTH_REM = 60`, `MODAL_WIDE_MIN_WIDTH_REM = 40`, and the row heights `SELECTOR_ROW_REM`, `PAD_ROW_REM`, `SIDE_COLUMN_REM`, preset and secondary rows) so they can be tuned in one place. The minimum heights are not separate numbers: they are DERIVED from the rows actually shown plus a minimum-size video, so an administrator (focus slider and toggles) needs a taller widget than a volunteer (Reset PTZ only). `secondaryBlockRem` and `presetsBlockRem` give those row heights. It is a pure function so the thresholds are unit-tested with `it.each` tables and the same function serves the widget and the modal.
+`computeCameraLayout({ widthRem, heightRem | null, hasPresets, hasSecondary })` in `utils/cameraLayout.ts` returns `{ mode: "compact" | "stacked" | "wide", videoMaxWidthRem }`. All numbers are named constants (`SIDE_COLUMN_MIN_REM = 12`, `JOYSTICK_MIN_REM = 9`, `JOYSTICK_MAX_REM = 18`, `MIN_VIDEO_WIDTH_REM = 11`, `MAX_VIDEO_WIDTH_REM = 60`, `WIDE_MIN_ASPECT = 1.3`, `STACKED_MIN_WIDTH_REM = 16`, `MODAL_WIDE_MIN_WIDTH_REM = 40`, and the row heights `SELECTOR_HEIGHT_REM`, `RESET_HEIGHT_REM`, `JOYSTICK_REM`, `ZOOM_COLUMN_REM`, `PRESET_BUTTON_REM`, `FOCUS_ROW_REM`, `TOGGLE_ROW_REM`) so they can be tuned in one place. The minimum heights are not separate numbers: they are DERIVED from the parts actually shown plus a minimum-size video. In the stacked layout an administrator's focus slider and toggles need extra height (`extrasBlockRem`); in the wide layout they are in the scrolling side column and change nothing else.
 
-`videoMaxWidthRem` is how wide the 16:9 video may be so that video + presets + the fixed rows fit the height (wide: `(height - rowsBelowVideo) * 16 / 9`, capped by the column width; stacked: the same against everything below the video), never above `MAX_VIDEO_WIDTH_REM`. It is written to the layout root as a CSS custom property `--camera-video-max-width` (a documented exception to the no-inline-style rule: a value computed at runtime from measured size, which CSS alone cannot derive without container-size units; container units were avoided because the modal body has no fixed height).
+`videoMaxWidthRem` is how wide the 16:9 video may be so that it and what sits under it fit (wide: the width minus the zoom column and the 12rem side column, limited only so that row 2 keeps 9rem: `(height - gap - 9rem) * 16 / 9`; stacked: the width minus the zoom column, and the height left after the top row, the joystick row and the extras), never above `MAX_VIDEO_WIDTH_REM`. It is written to the layout root as a CSS custom property `--camera-video-max-width` (a documented exception to the no-inline-style rule: a value computed at runtime from measured size, which CSS alone cannot derive without container-size units; container units were avoided because the modal body has no fixed height).
 
 Measurement: a new `useElementSize(ref)` hook returns `{ width, height }` in px (the existing `useResizeObserver` returns width only and its many mocks are left alone). The widget measures an inner body element (the `.widget-content` padding is excluded); the modal measures its own body wrapper and passes `heightRem = null` (its height follows its content, so measuring it would be circular).
 
-Layouts (CSS grid, `data-layout` on the root; `CameraControls` is presentational and receives the chosen layout as a prop):
+Layouts (`data-layout` on the root; `CameraControls` is presentational and receives the chosen layout, the video's maximum width and the joystick's diameter as props). The two arrangements are separate pieces of markup built from the same parts, not one CSS grid bent two ways: the zoom slider spans different things in each (the whole widget vs. the video and joystick rows) and the presets live in different places, which a single grid cannot express without cross-row spanning that stretches neighbouring rows.
 
 ```
-Wide (landscape, tablet)                    Stacked (portrait / narrow / phone)
-┌───────────────────────┬──────────┐        ┌───────────────────────┐
-│ video (16:9, fills)   │ selector │        │ selector              │
-│                       │ joystick │        │ video (full width)    │
-├───────────────────────┤ + zoom   │        │ presets (wrap)        │
-│ presets (wrap, 2 rows)│          │        │ joystick + zoom       │
-├───────────────────────┤          │        │ Reset PTZ / focus /   │
-│ Reset PTZ / focus /   │          │        │ toggles               │
-│ toggles               │          │        └───────────────────────┘
-└───────────────────────┴──────────┘
+Wide (tablet, landscape)                                Stacked (phone, portrait)
+┌──────────────────────────┬───────────────┬────┐       ┌────────────────────────┬──────────┐
+│ VIDEO                    │ camera select │    │       │ camera selector│ Reset │          │
+│ (first claim on space)   │ Reset PTZ     │ Z  │       ├────────────────────┬───┤          │
+│                          │ focus/toggles │ O  │       │       VIDEO        │ Z │          │
+│                          │ (admins)      │ O  │       ├──────────┬─────────┤ O │          │
+├────────────────────┬─────┴───────────────┤ M  │       │ joystick │ presets │ O │          │
+│ presets (2 columns,│     JOYSTICK        │    │       │          │ (1 col) │ M │          │
+│ scroll)            │ (square, as large   │    │       │          │   ↕     │   │          │
+│        ↕           │  as height allows)  │    │       ├──────────┴─────────┴───┘          │
+└────────────────────┴─────────────────────┴────┘       │ focus / toggles (admins only)      │
 ```
 
-Compact (too small for the above): video only, tap opens the modal (unchanged).
+Compact (too small for the above): video only, tap opens the modal.
 
-Sizing rules: joystick `width: min(100%, 11rem)` square (never below the 7.5rem minimum of Req 5.2), zoom slider the same height as the joystick; the side column of the Wide layout is about 14rem (joystick + zoom + gaps); presets are `grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr))` (6rem, not 7: with 7rem a scrollbar in the narrowest wide column took enough width to drop the grid from two columns to one, which then needed a third row and spilled out of its container; found by the Playwright presets check), 2.75rem buttons, at most two rows visible then scroll; the layout root scrolls vertically (`overflow-y: auto`) if something still does not fit, so no control is ever lost.
+Wide: the root is a flex row of `.camera-wide-main` and the zoom slider (`margin-left: auto`, stretched to the root's full height). `.camera-wide-main` is a column of two rows. Row 1 (`.camera-wide-top`) is a grid: the video column is exactly `--camera-video-max-width`, the side column takes the rest (at least 12rem). The side column's contents are positioned absolutely inside it (`.camera-wide-side` is `position: relative`, `.camera-wide-side-scroll` is `inset: 0; overflow-y: auto`), so row 1 is exactly as tall as the video and a long list of administrator controls scrolls instead of pushing row 2 down. Row 2 (`.camera-wide-bottom`) has `height: --camera-joystick-size`: the presets list is `flex: 1 1 0`, two columns, scrolling; the joystick (`width: --camera-joystick-size`, square by `aspect-ratio`) sits at the right end.
+
+Joystick size in Wide: video first, then `joystick = min(max(height left under the video, 9rem), 18rem, width left beside two preset columns)`. The 9rem floor is also why row 2 needs that much height before the layout is Wide at all.
+
+Stacked: a flex column: header row (selector `flex: 1 1 8rem`, Reset PTZ, and the re-homing hint wrapping onto its own line), then a grid of two columns: the left holds the video and then the joystick-and-presets row, the right is the zoom slider stretching across both rows (so it starts at the top of the video and ends at the bottom of the joystick, not up beside the header). The presets are one column, `height: 11rem` (the joystick's height, `JOYSTICK_REM`), scrolling.
+
+Sizing: the joystick is `--camera-joystick-size` (wide) or `11rem` (stacked), never below the 7.5rem minimum of Req 5.2; the zoom slider is 2.75rem wide (Req 5.4).
 
 Preview source: camera and OBS previews share `buildMjpegArgs`; the constants move to 960×540 at 15 fps. The video element fills its 16:9 box (`width: 100%; height: 100%; object-fit: contain`) inside `.camera-video-frame`, and the 3×3 grid is drawn on that box, so it stays aligned with the picture. The layout root is `height: auto; max-height: 100%` with vertical scroll: stretching it to 100% made the 1fr row absorb the extra height and pushed the presets to the bottom of the widget, recreating the dead space under the video.
 
@@ -1272,17 +1279,19 @@ Columns 6–9, rows 2–5 remain available for future widgets.
 
 ### Camera Layout: What the Build Showed (revision notes)
 
-Measured in a real browser after the change (1280×800 tablet at a 13.4 px root, and others):
+Measured in a real browser after the final arrangement (sizes in rem; the dashboard scales its root font size, so px differ):
 
-| Widget                    | Layout  | Preview (px)                  | Notes                                                                                                                     |
-| ------------------------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| 6×4, 1280×800             | wide    | 396×223                       | was 410×231 at a 16 px root, i.e. smaller relative to the widget; the gain is that presets and the rest now fit around it |
-| 6×4, 1920×1080            | wide    | 473×266 (was 410×231)         | presets directly under the video, no dead space                                                                           |
-| 11×7, 1920×1080           | wide    | 960×540 (cap)                 | 112 px free below the content; the cap is the stream's native width                                                       |
-| 4×3 for a volunteer       | wide    | about 13rem wide (was 154 px) | presets visible                                                                                                           |
-| 4×3 for an admin          | compact | n/a                           | an admin's focus slider and toggles need more height than a 4×3 widget has; tap opens the modal                           |
-| 3×5 on a phone-width grid | stacked | 171×96                        | every control visible, no modal needed; the video is small because everything else takes the height                       |
-| 3×3, 3×4                  | compact | n/a                           | too short for the controls; tap opens the modal                                                                           |
-| phone modal 400×900       | stacked | full modal width              | was a thumbnail; Reset PTZ no longer overlaps a preset                                                                    |
+| Widget (content area)                 | Layout  | Video                                    | Joystick  | Presets box                                  |
+| ------------------------------------- | ------- | ---------------------------------------- | --------- | -------------------------------------------- |
+| 6×4 on a 1280×800 or 1920×1080 tablet | wide    | 29.5×16.6                                | 9.9×9.9   | 31.6×9.9                                     |
+| 5×4                                   | wide    | 21.5×12.1                                | 14.4×14.4 | 19.1×14.4                                    |
+| 4×3 (volunteer or admin)              | wide    | 13.5×7.6                                 | 10.9×10.9 | 14.6×10.9                                    |
+| 11×7                                  | wide    | 60×33.8 (cap: the stream's native width) | 16.8×16.8 | 64.8×16.8                                    |
+| 3×4 phone, volunteer                  | stacked | 18.2×10.3                                | 11×11     | one column beside the joystick               |
+| 3×4 phone, admin                      | compact | n/a                                      | n/a       | n/a (needs more height; tap opens the modal) |
+| 3×5 phone, admin                      | stacked | 18.2×10.3                                | 11×11     |                                              |
+| 4×6 portrait tablet                   | stacked | 26.2×14.8                                | 11×11     |                                              |
 
-Things learned: a flex row stretched the joystick into an oval (fixed with `align-items: flex-start` and an explicit zoom height); the first secondary-controls estimate was one row and under-reserved for an admin by about 4rem; the preset grid dropped to one column when its scrollbar appeared (see above). Horizontal overflow of 2–3 px reported by `scrollWidth` comes from a slider's hover halo and is clipped, not a lost control.
+What the joystick-takes-the-leftover rule does: the video is width-limited at most sizes, so the height left under it goes to the joystick, which grows as the widget gets taller (9.9rem at 6×4, 16.8rem at 11×7). 4×3 is now Wide (with a 7.6rem-tall video); it was preview-only before.
+
+Things learned: a flex row stretched the joystick into an oval (fixed by not stretching it); the preset grid dropped from two columns to one when its own scrollbar appeared in a narrow column (hence `minmax(6rem, 1fr)` in the stacked list and two fixed columns in the wide one); row 1 must be sized by the video alone, so the side column's content is absolutely positioned inside it; the zoom slider's `scrollWidth` reports 2–3 px sideways overflow from its hover halo, clipped and harmless.
