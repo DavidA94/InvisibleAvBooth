@@ -612,7 +612,7 @@ export function buildMjpegArgs(ndiName: string): string[] {
 
   const args = ["-q", "-e"];
 
-  // ndisrc → decodebin → scale to 480p → rate limit → JPEG encode → stdout
+  // ndisrc → decodebin → scale to MJPEG_RESOLUTION → rate limit → JPEG encode → stdout
   args.push("ndisrc", `ndi-name="${ndiName}"`, "do-timestamp=true", "!");
   args.push("decodebin", "!");
   args.push("queue", "max-size-buffers=1", "max-size-time=0", "max-size-bytes=0", "leaky=downstream", "!");

@@ -41,9 +41,14 @@ export const PREVIEW_AUDIO_SKIP_THRESHOLD_MS = 150;
 
 // ── Video (MJPEG) ────────────────────────────────────────────────────────────
 
-export const MJPEG_WIDTH = 640;
-export const MJPEG_HEIGHT = 360;
-export const MJPEG_FRAMERATE = 10;
+// 960x540 at 15 fps: the camera preview is the picture an operator steers by, and it is now drawn much larger in
+// the widget (video-control-and-preview Req 2.3, 4.7). The previous 640x360 at 10 fps looked soft when scaled up
+// and showed a new frame only every 100 ms. Measured on the host (12-thread i5-12500): the whole pipeline used about
+// 0.4-0.45 of one core at every setting from 640x360@10 to 1280x720@30, and typical content is about 5 Mbit/s per
+// viewer at this setting. Shared by the camera and OBS previews.
+export const MJPEG_WIDTH = 960;
+export const MJPEG_HEIGHT = 540;
+export const MJPEG_FRAMERATE = 15;
 export const MJPEG_QUALITY = 70;
 
 // ── Video (fMP4 — legacy, used when MJPEG is not suitable) ───────────────────
