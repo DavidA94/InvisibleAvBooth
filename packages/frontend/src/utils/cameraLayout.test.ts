@@ -36,6 +36,7 @@ describe("computeCameraLayout: which layout", () => {
     ${"4x3 widget (500x372)"}                              | ${29.75} | ${19.25}  | ${0}            | ${"wide"}
     ${"5x4 widget"}                                        | ${38}    | ${27.25}  | ${0}            | ${"wide"}
     ${"6x4 widget (756x500), volunteer"}                   | ${45.75} | ${27.25}  | ${0}            | ${"wide"}
+    ${"6x5 widget"}                                        | ${45.75} | ${35.25}  | ${0}            | ${"wide"}
     ${"6x4 widget, admin (extras are in the side column)"} | ${45.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"wide"}
     ${"11x7 widget (1396x884)"}                            | ${85.5}  | ${52.25}  | ${0}            | ${"wide"}
     ${"portrait tablet 4x4"}                               | ${24.25} | ${24.25}  | ${0}            | ${"stacked"}

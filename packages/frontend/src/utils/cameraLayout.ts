@@ -93,7 +93,7 @@ const MIN_VIDEO_HEIGHT_REM = (MIN_VIDEO_WIDTH_REM * 9) / 16;
 /** Never grow the video past the stream's own width (960 px = 60rem at a 16 px root): past that it is only upscaling. */
 export const MAX_VIDEO_WIDTH_REM = 60;
 /** Wide needs to be clearly landscape; a near-square area stacks instead. */
-export const WIDE_MIN_ASPECT = 1.3;
+export const WIDE_MIN_ASPECT = 1.25;
 /** The narrowest stacked layout that is still worth showing, whatever else is on screen. */
 export const STACKED_MIN_WIDTH_REM = 16;
 /** With no height to go on (the modal), at least this wide counts as landscape-sized. A phone in portrait is far narrower. */
