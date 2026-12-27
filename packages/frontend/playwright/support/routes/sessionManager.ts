@@ -162,7 +162,7 @@ export async function routeSessionManagerDashboard(
         cells: [
           { widgetId: "session-manager", title: "Session Manager", col: 0, row: 0, ...sessionManagerSpan, roleMinimum: "AvVolunteer" },
           { widgetId: "obs", title: "OBS", col: 4, row: 0, colSpan: 3, rowSpan: 3, roleMinimum: "AvVolunteer" },
-          { widgetId: "camera", title: "Camera", col: 7, row: 0, colSpan: 4, rowSpan: 3, roleMinimum: "AvVolunteer" },
+          { widgetId: "camera", title: "Camera", col: 3, row: 3, colSpan: 6, rowSpan: 4, roleMinimum: "AvVolunteer" },
         ],
       }),
     }),
