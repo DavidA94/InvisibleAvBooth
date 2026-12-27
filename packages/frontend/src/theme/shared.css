@@ -1264,7 +1264,7 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-control-gap);
+  gap: 1.25rem; /* wider than the usual control gap so the selector and Reset PTZ are not mistaken for one control */
   overflow-y: auto;
 }
 
@@ -1272,7 +1272,7 @@
 .camera-wide-bottom {
   display: flex;
   align-items: stretch;
-  gap: var(--space-control-gap);
+  gap: 1.25rem; /* WIDE_PAD_GAP_REM in utils/cameraLayout.ts: wider than the usual control gap, taken from the presets */
   height: var(--camera-joystick-size, 11rem);
   min-height: 0;
 }

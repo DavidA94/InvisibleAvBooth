@@ -150,6 +150,7 @@ test.describe("wide layout: tablet in landscape (the main use)", () => {
     // Reset PTZ is stacked directly under the selector.
     expect(reset.y).toBeGreaterThanOrEqual(bottom(selector) - 1);
     expect(reset.y - bottom(selector)).toBeLessThanOrEqual(1.5 * rem);
+    expect(reset.y - bottom(selector)).toBeGreaterThanOrEqual(1.2 * rem);
     expect(Math.abs(reset.x - selector.x)).toBeLessThanOrEqual(1);
     await expectNoOverlap(controls);
     await expectNothingScrolls(controls);
@@ -178,6 +179,8 @@ test.describe("wide layout: tablet in landscape (the main use)", () => {
     // It sits at the right end of row 2, just left of the zoom slider, which is to the right of both rows.
     expect(zoom.x).toBeGreaterThanOrEqual(right(joystick) - 1);
     expect(zoom.x - right(joystick)).toBeLessThanOrEqual(2 * rem);
+    // A little more room than the usual gap between the presets and the joystick (1.25rem), and between the selector and Reset PTZ.
+    expect(joystick.x - right(presets)).toBeGreaterThanOrEqual(1.2 * rem);
     await expectNoOverlap(controls);
   });
 
@@ -248,18 +251,15 @@ test.describe("wide layout: tablet in landscape (the main use)", () => {
     await expectNothingScrolls(controls);
   });
 
-  test("4x3 (a volunteer): wide now, with a usable video and a 9rem joystick", async ({ page }) => {
+  test("5x4 (narrower than 6 columns) is not wide: it stacks", async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await openCameraWidget(page, { colSpan: 4, rowSpan: 3, role: "AvVolunteer" });
-    const rem = await rootRem(page);
+    await openCameraWidget(page, { colSpan: 5, rowSpan: 4, role: "AvVolunteer" });
+    await expect(widget(page)).toHaveAttribute("data-layout", "stacked");
+  });
+
+  test("6x4 and 6x5 are wide", async ({ page }) => {
+    await openCameraWidget(page, { colSpan: 6, rowSpan: 5, role: "AvVolunteer" });
     await expect(widget(page)).toHaveAttribute("data-layout", "wide");
-    const controls = page.getByTestId(TEST_ID_CAMERA_CONTROLS);
-    const video = await box(page.getByTestId(TEST_ID_CAMERA_PREVIEW));
-    expect(video.width).toBeGreaterThanOrEqual(11 * rem - 1);
-    await expectJoystick(controls, rem);
-    await expectPresetsUsable(controls, rem);
-    await expectNoOverlap(controls);
-    await expectNothingScrolls(controls);
   });
 
   test("11x7: the video stops at the stream's own width and the joystick at its maximum, and everything still fits", async ({ page }) => {

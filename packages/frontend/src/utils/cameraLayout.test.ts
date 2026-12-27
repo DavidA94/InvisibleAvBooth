@@ -14,6 +14,8 @@ import {
   MODAL_WIDE_MIN_WIDTH_REM,
   ROW_GAP_REM,
   WIDE_MIN_ASPECT,
+  WIDE_MIN_WIDTH_REM,
+  WIDE_PAD_GAP_REM,
   ZOOM_COLUMN_REM,
 } from "./cameraLayout";
 import type { CameraLayoutInput } from "./cameraLayout";
@@ -33,8 +35,8 @@ describe("computeCameraLayout: which layout", () => {
     ${"3x4 widget, volunteer"}                             | ${21.75} | ${27.25}  | ${0}            | ${"stacked"}
     ${"3x4 widget, admin"}                                 | ${21.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"compact"}
     ${"3x5 widget, admin"}                                 | ${21.75} | ${35.25}  | ${ADMIN_EXTRAS} | ${"stacked"}
-    ${"4x3 widget (500x372)"}                              | ${29.75} | ${19.25}  | ${0}            | ${"wide"}
-    ${"5x4 widget"}                                        | ${38}    | ${27.25}  | ${0}            | ${"wide"}
+    ${"4x3 widget (500x372)"}                              | ${29.75} | ${19.25}  | ${0}            | ${"compact"}
+    ${"5x4 widget (narrower than 6 columns)"}              | ${38}    | ${27.25}  | ${0}            | ${"stacked"}
     ${"6x4 widget (756x500), volunteer"}                   | ${45.75} | ${27.25}  | ${0}            | ${"wide"}
     ${"6x5 widget"}                                        | ${45.75} | ${35.25}  | ${0}            | ${"wide"}
     ${"6x4 widget, admin (extras are in the side column)"} | ${45.75} | ${27.25}  | ${ADMIN_EXTRAS} | ${"wide"}
@@ -47,21 +49,22 @@ describe("computeCameraLayout: which layout", () => {
   });
 
   it("goes wide exactly at the aspect ratio threshold", () => {
-    const height = 30; // tall enough that the stacked layout fits just below the aspect threshold
+    const height = 40; // tall enough that the stacked layout fits just below the aspect threshold, and wide enough for 6 columns
     expect(layout({ widthRem: height * WIDE_MIN_ASPECT, heightRem: height }).mode).toBe("wide");
     expect(layout({ widthRem: height * WIDE_MIN_ASPECT - 0.1, heightRem: height }).mode).toBe("stacked");
   });
 
-  it("needs room for the side column, the zoom slider and a usable video to go wide", () => {
-    const minimumWidth = SIDE_COLUMN_MIN_REM + ROW_GAP_REM + (ZOOM_COLUMN_REM + ROW_GAP_REM) + MIN_VIDEO_WIDTH_REM;
-    expect(layout({ widthRem: minimumWidth, heightRem: 18 }).mode).toBe("wide");
-    expect(layout({ widthRem: minimumWidth - 0.1, heightRem: 18 }).mode).not.toBe("wide");
+  it("goes wide from 6 grid columns wide (45.75rem of content), not from 5 (38rem), however tall", () => {
+    expect(layout({ widthRem: WIDE_MIN_WIDTH_REM, heightRem: 27 }).mode).toBe("wide");
+    expect(layout({ widthRem: WIDE_MIN_WIDTH_REM - 0.1, heightRem: 27 }).mode).toBe("stacked");
+    expect(layout({ widthRem: 38, heightRem: 27.25 }).mode).toBe("stacked");
+    expect(layout({ widthRem: 45.75, heightRem: 27.25 }).mode).toBe("wide");
   });
 
   it("needs the height for a usable video above a usable joystick row", () => {
     const minimumHeight = (MIN_VIDEO_WIDTH_REM * 9) / 16 + ROW_GAP_REM + JOYSTICK_MIN_REM;
-    expect(layout({ widthRem: 40, heightRem: minimumHeight + 0.05 }).mode).toBe("wide");
-    expect(layout({ widthRem: 40, heightRem: minimumHeight - 0.5 }).mode).not.toBe("wide");
+    expect(layout({ widthRem: 46, heightRem: minimumHeight + 0.05 }).mode).toBe("wide");
+    expect(layout({ widthRem: 46, heightRem: minimumHeight - 0.5 }).mode).not.toBe("wide");
   });
 
   it("without a zoom slider the video gets that column's width back", () => {
@@ -180,10 +183,10 @@ describe("computeCameraLayout: joystick size", () => {
   });
 
   it("leaves two columns of presets room beside it", () => {
-    const result = layout({ widthRem: 30, heightRem: 22 });
+    const result = layout({ widthRem: 46, heightRem: 30 });
     expect(result.mode).toBe("wide");
-    const main = 30 - (ZOOM_COLUMN_REM + ROW_GAP_REM);
-    expect(result.joystickRem! + ROW_GAP_REM + 2 * WIDE_PRESET_COLUMN_MIN_REM + PRESET_GAP_REM).toBeLessThanOrEqual(main + 1e-9);
+    const main = 46 - (ZOOM_COLUMN_REM + ROW_GAP_REM);
+    expect(result.joystickRem! + WIDE_PAD_GAP_REM + 2 * WIDE_PRESET_COLUMN_MIN_REM + PRESET_GAP_REM).toBeLessThanOrEqual(main + 1e-9);
   });
 
   it("is null when there is no joystick, and outside the wide layout", () => {
