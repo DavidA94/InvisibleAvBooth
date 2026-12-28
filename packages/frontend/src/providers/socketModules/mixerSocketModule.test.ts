@@ -29,6 +29,7 @@ const MIXER_STATE: MixerState = {
   capabilities: { features: [], gainRange: { minDb: -12, maxDb: 60 } },
   channels: [{ channel: 1, name: "Ch 1", fader: 0.5, faderDb: -10, muted: false, gainDb: 0 }],
   presets: [],
+  activePresetId: null,
 };
 
 describe("mixerSocketModule", () => {

@@ -78,6 +78,7 @@ function makeMixer(overrides: Partial<MixerState> = {}): MixerState {
       { channel: 2, name: "Ch 2", fader: 0.75, faderDb: 0, muted: true, gainDb: 12 },
     ],
     presets: [],
+    activePresetId: null,
     ...overrides,
   };
 }
@@ -243,6 +244,20 @@ describe("SoundBoardWidget", () => {
     fireEvent.click(screen.getByTestId("mixer-mute-button-1"));
     const events = mockEmit.mock.calls.map((c) => c[0]);
     expect(events).toContain("cts:mixer:set");
+  });
+
+  it("highlights the active preset, and a manual change clears the highlight at once", () => {
+    mockEmit.mockClear();
+    useStore.setState({
+      mixerStates: { mix1: makeMixer({ presets: [{ id: "p1", name: "Singers", sortOrder: 0 }], activePresetId: "p1" }) },
+      pendingPresetIds: [],
+    });
+    render(<SoundBoardWidget />);
+    const button = screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p1`);
+    expect(button).toHaveAttribute("data-state", "active");
+    fireEvent.click(screen.getByTestId("mixer-mute-button-1"));
+    expect(useStore.getState().mixerStates.mix1?.activePresetId).toBeNull();
+    expect(screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p1`)).toHaveAttribute("data-state", "idle");
   });
 
   it("shows an unhealthy Controls indicator when state goes stale", () => {

@@ -188,6 +188,107 @@ describe("MixerService", () => {
     }
   });
 
+  describe("active preset (highlight)", () => {
+    function insertPreset(id: string): void {
+      database
+        .prepare("INSERT INTO mixer_presets (id, mixerId, name, sortOrder, payload, createdAt) VALUES (?,?,?,?,?,?)")
+        .run(id, "m1", id, 0, JSON.stringify({ "/ch/01/mix/fader": 0.8 }), new Date().toISOString());
+    }
+    const active = (): string | null | undefined => service.getMixerState("m1")?.activePresetId;
+
+    /** A driver activation that waits until the test resolves it, so changes can happen while a preset applies. */
+    function deferActivation(unconfirmedChannels: number[] = []): () => void {
+      let release: () => void = () => {};
+      drivers.get("m1")!.activatePreset = vi.fn(
+        () =>
+          new Promise<{ unconfirmedChannels: number[] }>((resolve) => {
+            release = () => resolve({ unconfirmedChannels });
+          }),
+      );
+      return () => release();
+    }
+
+    beforeEach(async () => {
+      insertMixer(database, "m1");
+      await service.initialize();
+      insertPreset("p1");
+      insertPreset("p2");
+    });
+
+    it("is null until a preset is applied, then the confirmed preset", async () => {
+      expect(active()).toBeNull();
+      await service.activatePreset("m1", "p1");
+      expect(active()).toBe("p1");
+    });
+
+    it("is broadcast to every client in the mixer state", async () => {
+      const states: Array<string | null> = [];
+      eventBus.subscribe(BUS_MIXER_STATE_CHANGED, ({ state }) => states.push(state.activePresetId));
+      await service.activatePreset("m1", "p1");
+      await Promise.resolve(); // broadcasts are coalesced onto a microtask
+      expect(states.at(-1)).toBe("p1");
+    });
+
+    it("is not set when the board does not confirm the preset", async () => {
+      await service.activatePreset("m1", "p1");
+      drivers.get("m1")!.activatePreset = vi.fn(async () => ({ unconfirmedChannels: [2] }));
+      await service.activatePreset("m1", "p2");
+      expect(active()).toBeNull(); // the old one is cleared too: the board was changed
+    });
+
+    it("is cleared while a preset is being applied, and set once it is confirmed", async () => {
+      await service.activatePreset("m1", "p1");
+      const release = deferActivation();
+      const applying = service.activatePreset("m1", "p2");
+      expect(active()).toBeNull();
+      release();
+      await applying;
+      expect(active()).toBe("p2");
+    });
+
+    it.each`
+      change     | command
+      ${"fader"} | ${{ fader: 0.3 }}
+      ${"mute"}  | ${{ muted: true }}
+      ${"gain"}  | ${{ gainDb: 12 }}
+    `("is cleared by a manual $change change", async ({ command }) => {
+      await service.activatePreset("m1", "p1");
+      await service.setChannel("m1", { mixerId: "m1", channel: 1, ...command });
+      expect(active()).toBeNull();
+    });
+
+    it("a manual change while a preset is applying wins: the preset is not highlighted when it finishes", async () => {
+      const release = deferActivation();
+      const applying = service.activatePreset("m1", "p1");
+      await service.setChannel("m1", { mixerId: "m1", channel: 2, fader: 0.1 });
+      release();
+      expect((await applying).ok).toBe(true);
+      expect(active()).toBeNull();
+    });
+
+    it("a second preset tapped while the first applies wins, whichever finishes last", async () => {
+      const releaseFirst = deferActivation();
+      const first = service.activatePreset("m1", "p1");
+      const releaseSecond = deferActivation();
+      const second = service.activatePreset("m1", "p2");
+      releaseSecond();
+      await second;
+      releaseFirst();
+      await first;
+      expect(active()).toBe("p2");
+    });
+
+    it("survives a reload that keeps the connection, and is cleared when the mixer reconnects", async () => {
+      await service.activatePreset("m1", "p1");
+      database.prepare("UPDATE device_connections SET features = ? WHERE id = ?").run(JSON.stringify({}), "m1");
+      await service.reloadMixer("m1", "updated");
+      expect(active()).toBe("p1");
+      database.prepare("UPDATE device_connections SET host = ? WHERE id = ?").run("10.0.0.9", "m1");
+      await service.reloadMixer("m1", "updated");
+      expect(active()).toBeNull();
+    });
+  });
+
   it("capturePreset delegates to the driver; throws for unknown mixer", async () => {
     insertMixer(database, "m1");
     await service.initialize();

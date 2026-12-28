@@ -214,6 +214,41 @@ describe("emitInitialState & presets", () => {
     expect(ack).toMatchObject({ mixerId, presetId, ok: true });
   });
 
+  it("a confirmed preset is highlighted on every tablet, and a manual change on another tablet clears it", async () => {
+    const mixerId = await createMixer();
+    const presetRes = await s.agent
+      .post(`/api/admin/mixers/${mixerId}/presets`)
+      .set("Cookie", adminCookie)
+      .send({ name: "Singers", payload: { "/ch/01/mix/fader": 0.8, "/ch/01/mix/on": 1 } });
+    const presetId = presetRes.body.id as string;
+    const tapper = await connectClient();
+    const other = await connectClient();
+
+    /** Resolves with the next state update for this mixer whose highlight matches `expected`. */
+    const nextActive = (client: ClientSocket, expected: string | null): Promise<MixerState> =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no state with activePresetId=${String(expected)}`)), 2000);
+        const handler = (state: MixerState): void => {
+          if (state.mixerId !== mixerId || state.activePresetId !== expected) return;
+          clearTimeout(timer);
+          client.off(STC_MIXER_STATE_UPDATE, handler);
+          resolve(state);
+        };
+        client.on(STC_MIXER_STATE_UPDATE, handler);
+      });
+
+    const highlighted = nextActive(other, presetId);
+    const ack = waitFor<MixerPresetResult>(tapper, STC_MIXER_PRESET_RESULT);
+    tapper.emit(CTS_MIXER_PRESET_ACTIVATE, { mixerId, presetId });
+    expect((await ack).ok).toBe(true);
+    await highlighted;
+    expect(s.ctx.mixerService.getMixerState(mixerId)?.activePresetId).toBe(presetId);
+
+    const cleared = nextActive(tapper, null);
+    other.emit(CTS_MIXER_SET, { mixerId, channel: 2, fader: 0.3 });
+    await cleared;
+  });
+
   it("admin apply-preset loads the stored preset onto the live board", async () => {
     const mixerId = await createMixer();
     const presetRes = await s.agent

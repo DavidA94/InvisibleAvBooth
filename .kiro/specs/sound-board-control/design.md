@@ -941,6 +941,8 @@ A `ResizeObserver` on the widget content computes the number of **slots**: the s
 
 `PresetsArea` renders preset buttons wrapping to ≤2 rows (measured). Overflow → "View all presets" button → `ViewAllPresetsModal` (same visual style, vertical scroll). Activating a preset (either place) emits `CTS_MIXER_PRESET_ACTIVATE`, shows a toast ("Applied: {name}"), and — from the modal — auto-closes. The board updates as reconciled state arrives.
 
+**Active preset highlight (Req 10.11).** `MixerService` keeps `activePresetId` per mixer instance and sends it in `MixerState`. `activatePreset` clears it before writing, then sets it only when the driver reports no unconfirmed channels AND nothing superseded the apply; `setChannel` clears it. "Superseded" uses a per-mixer `presetEpoch` bumped by every activation and every manual command: a slow confirm could otherwise re-light a preset the volunteer has since overridden, or an earlier preset after a later one. The state broadcast carrying the highlight is coalesced onto a microtask and so reaches clients just before the requester's `STC_MIXER_PRESET_RESULT`. The frontend clears its copy at once on a manual change (`clearActiveMixerPreset`, like the camera's `clearActivePreset`), so the highlight goes on the same tap. Rejected: comparing the board to the preset payload on every state change to catch outside edits (more code and float-tolerance edge cases, for a case we assume does not happen; the camera does not detect outside moves either).
+
 ### Status Indicator (Req 12)
 
 The `WidgetContainer` "Controls" connection uses a freshness derivation mirroring OBS/camera:

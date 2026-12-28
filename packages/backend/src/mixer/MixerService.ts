@@ -44,6 +44,14 @@ interface MixerInstance {
   /** per-mixer widget-presence ref count for the metering lifecycle. */
   presenceCount: number;
   unsubscribes: Array<() => void>;
+  /** The preset in effect (applied and confirmed), or null. See `MixerState.activePresetId`. */
+  activePresetId: string | null;
+  /**
+   * Bumped by every preset activation and every manual command. An apply only marks its preset active if no other
+   * activation or manual change happened while it ran: otherwise a slow confirm could re-light a preset the volunteer
+   * has since overridden (or a later preset), which would show the wrong state.
+   */
+  presetEpoch: number;
 }
 
 const MIXER_FEATURES: MixerFeature[] = ["gain-control", "channel-metering", "usb-trim-follows-gain"];
@@ -125,6 +133,8 @@ export class MixerService {
       features,
       presenceCount: 0,
       unsubscribes: [],
+      activePresetId: null,
+      presetEpoch: 0,
     };
 
     // Wire driver events to the bus (bus: → stc: pipeline).
@@ -168,6 +178,7 @@ export class MixerService {
       capabilities,
       channels: instance.driver.getAllChannelStates(),
       presets: listMixerPresetSummaries(this.database, instance.mixerId),
+      activePresetId: instance.activePresetId,
     };
   }
 
@@ -194,6 +205,8 @@ export class MixerService {
   async setChannel(mixerId: string, command: MixerCommand): Promise<void> {
     const instance = this.instances.get(mixerId);
     if (!instance) return;
+    // A manual change means the board no longer is "the preset" (camera rule: any manual change clears it).
+    this.setActivePreset(instance, null);
     // Each present field is a separate OSC write + independent read-back (driver enforces too).
     if (command.fader !== undefined) await instance.driver.setFader(command.channel, command.fader);
     if (command.muted !== undefined) await instance.driver.setMute(command.channel, command.muted);
@@ -212,9 +225,18 @@ export class MixerService {
     const row = this.database.prepare("SELECT payload FROM mixer_presets WHERE id = ? AND mixerId = ?").get(presetId, mixerId) as
       { payload: string } | undefined;
     if (!row) return { ok: false, error: "Preset not found" };
+    // While the board is being changed, no preset is "in effect". The highlight comes back only once the board confirms.
+    this.setActivePreset(instance, null);
+    const epoch = instance.presetEpoch;
     try {
       const payload = JSON.parse(row.payload) as MixerPresetPayload;
       const { unconfirmedChannels } = await instance.driver.activatePreset(payload);
+      // The volunteer changed something, or tapped another preset, while this one was applying: theirs wins.
+      const superseded = instance.presetEpoch !== epoch;
+      if (unconfirmedChannels.length === 0 && !superseded) {
+        instance.activePresetId = presetId;
+        this.broadcastState(mixerId);
+      }
       if (unconfirmedChannels.length > 0) {
         return {
           ok: false,
@@ -226,6 +248,14 @@ export class MixerService {
     } catch (error) {
       return { ok: false, error: (error as Error).message };
     }
+  }
+
+  /** Clears or sets the highlighted preset and bumps the epoch so any apply still running cannot override it. */
+  private setActivePreset(instance: MixerInstance, presetId: string | null): void {
+    instance.presetEpoch++;
+    if (instance.activePresetId === presetId) return;
+    instance.activePresetId = presetId;
+    this.broadcastState(instance.mixerId);
   }
 
   /** Snapshot the current board for admin preset authoring (throws if unconfirmed). */

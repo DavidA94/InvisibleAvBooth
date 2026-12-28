@@ -36,6 +36,11 @@ export interface MixerSlice {
   markPresetPending: (presetId: string) => void;
   /** Clear a preset's pending flag (ack arrived — button → idle). */
   clearPresetPending: (presetId: string) => void;
+  /**
+   * Clear the highlighted preset at once on a manual change, before the backend's state broadcast arrives (it clears it
+   * too; this only makes the highlight go away on the same tap, like `clearActivePreset` for the camera).
+   */
+  clearActiveMixerPreset: (mixerId: string) => void;
 }
 
 export const createMixerSlice: StateCreator<MixerSlice> = (set) => ({
@@ -73,6 +78,13 @@ export const createMixerSlice: StateCreator<MixerSlice> = (set) => ({
         mixerLevels: { ...prev.mixerLevels, [mixerId]: byChannel },
         mixerPostLevels: { ...prev.mixerPostLevels, [mixerId]: postByChannel },
       };
+    }),
+
+  clearActiveMixerPreset: (mixerId) =>
+    set((prev) => {
+      const existing = prev.mixerStates[mixerId];
+      if (!existing || existing.activePresetId === null) return prev;
+      return { mixerStates: { ...prev.mixerStates, [mixerId]: { ...existing, activePresetId: null } } };
     }),
 
   setAllMixerStates: (states) =>

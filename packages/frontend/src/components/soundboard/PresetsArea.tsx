@@ -20,6 +20,8 @@ interface PresetsAreaProps {
    * reflects real backend progress (Req: loading state until confirmed).
    */
   pendingPresetIds?: string[];
+  /** The preset in effect (applied and confirmed by the board), highlighted like the camera's active preset. Null: none. */
+  activePresetId?: string | null;
   /** Activate a preset — the parent marks it pending; the ack drives the toast. */
   onActivate: (presetId: string, name: string) => void;
 }
@@ -30,10 +32,11 @@ interface PresetsAreaProps {
  * button opens a modal listing all of them (same style, scrolls). Activating a
  * preset puts its button into a LOADING state (spinner, disabled) until the
  * backend acks the apply+verify result — the volunteer sees the tap is being
- * worked, not silently assumed done. The modal auto-closes on activation.
+ * worked, not silently assumed done. The modal auto-closes on activation. Once the board confirms it, the preset stays
+ * highlighted (the backend's `activePresetId`) until any manual change, so the volunteer can see which preset is in effect.
  * WHEN there are zero presets the area renders nothing (takes no space, Req 15.4).
  */
-export function PresetsArea({ presets, inlineLimit = 6, pendingPresetIds = [], onActivate }: PresetsAreaProps): ReactNode {
+export function PresetsArea({ presets, inlineLimit = 6, pendingPresetIds = [], activePresetId = null, onActivate }: PresetsAreaProps): ReactNode {
   const [modalOpen, setModalOpen] = useState(false);
 
   if (presets.length === 0) return null; // zero presets → no space
@@ -51,13 +54,15 @@ export function PresetsArea({ presets, inlineLimit = 6, pendingPresetIds = [], o
 
   const renderButton = (preset: MixerPresetSummary, testId: string, fromModal: boolean): ReactNode => {
     const pending = isPending(preset.id);
+    const active = !pending && preset.id === activePresetId;
     return (
       <button
         key={testId}
         type="button"
-        className="mixer-preset-button"
+        className={`mixer-preset-button ${active ? "mixer-preset-active" : ""}`}
         data-testid={testId}
-        data-state={pending ? "loading" : "idle"}
+        data-state={pending ? "loading" : active ? "active" : "idle"}
+        aria-pressed={active}
         disabled={pending}
         onClick={() => handleActivate(preset, fromModal)}
       >

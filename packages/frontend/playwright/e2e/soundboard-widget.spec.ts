@@ -34,6 +34,7 @@ function mixerState(overrides: Record<string, unknown> = {}) {
       { channel: 3, name: "Drums", fader: 0.4, faderDb: -15, muted: false, gainDb: 6 },
     ],
     presets: [{ id: "p1", name: "Singers", sortOrder: 0 }],
+    activePresetId: null,
     ...overrides,
   };
 }
@@ -41,6 +42,7 @@ function mixerState(overrides: Record<string, unknown> = {}) {
 async function setupSocket(page: Page, initial = [mixerState()]): Promise<{ lastSet: () => unknown; lastPresetActivate: () => unknown }> {
   let lastSet: unknown = null;
   let lastPresetActivate: unknown = null;
+  let active: string | null = null;
 
   await page.routeWebSocket("**/socket.io/*", (ws: WebSocketRoute) => {
     ws.send('0{"sid":"mock-ws-sid","upgrades":[],"pingInterval":25000,"pingTimeout":60000}');
@@ -62,13 +64,23 @@ async function setupSocket(page: Page, initial = [mixerState()]): Promise<{ last
         return;
       }
       const setMatch = text.match(/^\d+\["cts:mixer:set",(.*)\]$/);
-      if (setMatch) lastSet = JSON.parse(setMatch[1]!);
+      if (setMatch) {
+        lastSet = JSON.parse(setMatch[1]!);
+        // Like MixerService: any manual change clears the active preset, broadcast to every client.
+        if (active !== null) {
+          active = null;
+          ws.send(`42["stc:mixer:state:update",${JSON.stringify({ ...initial[0], activePresetId: null })}]`);
+        }
+      }
       const presetMatch = text.match(/^\d+\["cts:mixer:preset:activate",(.*)\]$/);
       if (presetMatch) {
         lastPresetActivate = JSON.parse(presetMatch[1]!);
         // The backend applies + verifies, then acks the requesting socket; mimic
         // a successful ack so the button leaves its loading state and toasts.
         const { mixerId, presetId } = lastPresetActivate as { mixerId: string; presetId: string };
+        // Like MixerService: a confirmed preset becomes active (state broadcast), then the requester gets the ack.
+        active = presetId;
+        ws.send(`42["stc:mixer:state:update",${JSON.stringify({ ...initial[0], activePresetId: presetId })}]`);
         ws.send(`42["stc:mixer:preset:result",${JSON.stringify({ mixerId, presetId, ok: true })}]`);
       }
     });
@@ -152,6 +164,28 @@ test.describe("Sound Board widget", () => {
     await expect.poll(() => socket.lastPresetActivate()).toMatchObject({ mixerId: "mix1", presetId: "p1" });
     // …and the success toast appears only after the backend ack (mock replies ok).
     await expect(page.getByText("Applied: Singers")).toBeVisible();
+  });
+
+  test("the applied preset stays highlighted until a manual change clears it", async ({ page }) => {
+    await routeAuthLogin(page, volunteerLogin);
+    await routeAuthCheck(page, volunteerLogin);
+    await setupDashboard(page);
+    await setupSocket(page);
+    await loginAndNavigate(page);
+
+    const preset = page.getByTestId("mixer-preset-button-p1");
+    await expect(preset).toHaveAttribute("data-state", "idle");
+    await preset.click();
+    await expect(page.getByText("Applied: Singers")).toBeVisible();
+    await expect(preset).toHaveAttribute("data-state", "active");
+    // Same look as the camera's active preset: the primary color on the border and the label.
+    const primary = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim());
+    const toRgb = (hex: string): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+    await expect(preset).toHaveCSS("border-color", toRgb(primary));
+    await expect(preset).toHaveCSS("color", toRgb(primary));
+
+    await page.getByTestId("mixer-mute-button-1").click();
+    await expect(preset).toHaveAttribute("data-state", "idle");
   });
 
   test("Adjust Gain opens the gain popover (AvPowerUser+)", async ({ page }) => {

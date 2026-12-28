@@ -30,6 +30,7 @@ function makeState(fader1 = 0.5): MixerState {
     capabilities: { features: ["channel-metering"], gainRange: { minDb: -12, maxDb: 60 } },
     channels: [1, 2, 3, 4].map((c) => ({ channel: c, name: `Ch ${c}`, fader: c === 1 ? fader1 : 0.5, faderDb: -10, muted: false, gainDb: 0 })),
     presets: [],
+    activePresetId: null,
   };
 }
 

@@ -13,6 +13,7 @@ const MIXER_STATE: MixerState = {
     { channel: 2, name: "Ch 2", fader: 0.75, faderDb: 0, muted: true, gainDb: 12 },
   ],
   presets: [],
+  activePresetId: null,
 };
 
 describe("mixerSlice", () => {
@@ -84,5 +85,19 @@ describe("mixerSlice", () => {
     expect(useStore.getState().pendingPresetIds).toEqual(["p1", "p2"]);
     useStore.getState().clearPresetPending("p1");
     expect(useStore.getState().pendingPresetIds).toEqual(["p2"]);
+  });
+
+  it("clearActiveMixerPreset clears the highlight for that mixer only, and is a no-op when there is none", () => {
+    useStore.getState().setAllMixerStates([
+      { ...MIXER_STATE, activePresetId: "p1" },
+      { ...MIXER_STATE, mixerId: "mix2", activePresetId: "p9" },
+    ]);
+    useStore.getState().clearActiveMixerPreset("mix1");
+    expect(useStore.getState().mixerStates.mix1?.activePresetId).toBeNull();
+    expect(useStore.getState().mixerStates.mix2?.activePresetId).toBe("p9");
+    const before = useStore.getState().mixerStates;
+    useStore.getState().clearActiveMixerPreset("mix1");
+    useStore.getState().clearActiveMixerPreset("unknown");
+    expect(useStore.getState().mixerStates).toBe(before);
   });
 });

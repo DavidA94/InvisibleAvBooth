@@ -124,7 +124,10 @@ export function SoundBoardWidget({ enabled = true, forceSelectedId }: SoundBoard
   const visibleChannels = layout.paginated ? channelsForPage(page, layout.perPage, channelCount) : channelsForPage(0, channelCount || 1, channelCount);
 
   const emitSet = (channel: number, fields: { fader?: number; muted?: boolean; gainDb?: number }): void => {
-    if (socket && mixerId) socket.emit(CTS_MIXER_SET, { mixerId, channel, ...fields });
+    if (!socket || !mixerId) return;
+    // A manual change ends "this preset is in effect" (the backend clears it too; this is just immediate).
+    useStore.getState().clearActiveMixerPreset(mixerId);
+    socket.emit(CTS_MIXER_SET, { mixerId, channel, ...fields });
   };
 
   // STABLE per-channel handlers so memoized ChannelStrips don't re-render just
@@ -243,6 +246,7 @@ export function SoundBoardWidget({ enabled = true, forceSelectedId }: SoundBoard
               <PresetsArea
                 presets={state.presets}
                 pendingPresetIds={pendingPresetIds}
+                activePresetId={state.activePresetId ?? null}
                 onActivate={(presetId) => {
                   if (!socket || !mixerId) return;
                   // No optimistic toast: mark the button pending and let the

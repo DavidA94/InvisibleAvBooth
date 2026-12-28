@@ -278,6 +278,12 @@
   cursor: pointer;
 }
 
+/* The preset in effect (applied and confirmed). Same look as the camera's active preset (.camera-preset-active). */
+.mixer-preset-active {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
 /* Small inline spinner to the LEFT of a pending preset's label (the label stays). */
 .mixer-preset-spinner {
   width: 1rem;

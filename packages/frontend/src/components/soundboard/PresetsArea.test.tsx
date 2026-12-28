@@ -72,4 +72,19 @@ describe("PresetsArea", () => {
     fireEvent.click(screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p1`));
     expect(onActivate).not.toHaveBeenCalled();
   });
+
+  it("highlights the active preset (inline and in the modal), and not the others", () => {
+    render(<PresetsArea presets={makePresets(10)} inlineLimit={6} activePresetId="p2" onActivate={vi.fn()} />);
+    const active = screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p2`);
+    expect(active).toHaveAttribute("data-state", "active");
+    expect(active).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p1`)).toHaveAttribute("data-state", "idle");
+    fireEvent.click(screen.getByTestId(TEST_ID_MIXER_VIEW_ALL_PRESETS_BUTTON));
+    expect(screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-modal-p2`)).toHaveAttribute("data-state", "active");
+  });
+
+  it("a pending preset shows loading, not the highlight, even if it is the active one", () => {
+    render(<PresetsArea presets={makePresets(2)} activePresetId="p1" pendingPresetIds={["p1"]} onActivate={vi.fn()} />);
+    expect(screen.getByTestId(`${TEST_ID_MIXER_PRESET_BUTTON}-p1`)).toHaveAttribute("data-state", "loading");
+  });
 });

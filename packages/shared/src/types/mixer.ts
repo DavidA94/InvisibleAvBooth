@@ -91,6 +91,13 @@ export interface MixerState {
   capabilities: MixerCapabilities;
   channels: MixerChannelState[];
   presets: MixerPresetSummary[];
+  /**
+   * The preset last applied AND confirmed by the board, highlighted in the widget so the volunteer can see which preset
+   * is in effect (like the camera's `activePresetId`). Null when none is: before any preset, while one is being applied,
+   * when the board did not confirm it, and after ANY manual fader/mute/gain change from the app. Changes made on the
+   * board itself are not watched (we assume nobody touches the board outside the app). Held in backend memory only.
+   */
+  activePresetId: string | null;
 }
 
 /**
