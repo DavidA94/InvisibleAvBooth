@@ -303,5 +303,8 @@ _Rationale: when the pastor reads a verse just before or after the prepared pass
 - [x] 82. Simplify Verse Stepping: stop re-measuring Extra Verses (Req 4.22, 7.10 withdrawn, Risk 11, per David). A step is one synchronous change using the planned item's plate width: removed the measurement round trip, the pending-step lock, `VERSE_STEP_MEASURE_TIMEOUT_MS` and the cancel-pending paths from `LowerThirdService`; rewrote the affected unit and integration tests. A width animation for push-ups that was tried for this was discarded (not needed once stepping never changes the plate width).
   - _Requirements: 4.22, 7.10_
 
+- [x] 83. Show page popover: each page's range line goes on with the start of its first verse, "Genesis 1:1-2: In the beginning…" (David), cut with an ellipsis; entry height and popover width unchanged (a third line was tried first and crowded the entries) (Req 5.21). Unit test, and a Playwright check that the entry and popover sizes match the no-verse layout, the ellipsis, and that descenders are not clipped.
+  - _Requirements: 5.21_
+
 - [ ] 79. Manual verification with David using the design reference checklist (Esther 8:9, John 11:35, chapter and book boundaries, Psalm titles, thumb test against Dismiss and close, two tablets); record findings and any tuning (strip widths, stack threshold) in design.md.
   - _Requirements: 4, 5, 6_

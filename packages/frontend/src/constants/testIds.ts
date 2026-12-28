@@ -229,6 +229,7 @@ export const TEST_ID_LOWER_THIRD_SHOW_PAGE_BUTTON = "lower-third-show-page-butto
 export const TEST_ID_LOWER_THIRD_SHOW_PAGE_POPOVER = "lower-third-show-page-popover";
 /** Suffix with `-<pageNumber>` for a specific page entry, e.g. `lower-third-show-page-option-2`. */
 export const TEST_ID_LOWER_THIRD_SHOW_PAGE_OPTION = "lower-third-show-page-option";
+export const TEST_ID_LOWER_THIRD_SHOW_PAGE_OPTION_PREVIEW = "lower-third-show-page-option-preview";
 export const TEST_ID_LOWER_THIRD_FORCE_CLEAR_AREA = "lower-third-force-clear-area";
 export const TEST_ID_LOWER_THIRD_GO_LIVE_AREA = "lower-third-go-live-area";
 export const TEST_ID_LOWER_THIRD_DELETE_AREA = "lower-third-delete-area";

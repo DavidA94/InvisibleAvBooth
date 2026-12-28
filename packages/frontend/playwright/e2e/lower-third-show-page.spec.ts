@@ -189,6 +189,62 @@ test.describe("Lower-third widget — Show page", () => {
     await expect.poll(() => socket.commands()).toEqual([{ type: "activate", itemId: "item-scripture", startPage: 2 }]);
   });
 
+  test("each page's range line goes on with the start of its first verse, cut with an ellipsis; nothing grows", async ({ page }) => {
+    const longVerse = "And God said, Let there be light: and there was light. And God saw the light, that it was good, and divided the light.";
+    const withText = {
+      ...multiPageScripture,
+      content: {
+        ...multiPageScripture.content,
+        verses: [
+          { verseNumber: 1, text: "In the beginning God created the heaven and the earth." },
+          { verseNumber: 2, text: "And the earth was without form, and void." },
+          { verseNumber: 3, text: longVerse },
+          { verseNumber: 4, text: "And God saw the light." },
+          { verseNumber: 5, text: "And God called the light Day." },
+        ],
+      },
+    };
+
+    /** The layout of page 2's entry and its range line, with or without verse text in the item. */
+    const measure = async (item: Record<string, unknown>): Promise<Record<string, number | boolean | string>> => {
+      await openWidget(page, lowerThirdState({ library: [item] }));
+      await page.getByTestId(TEST_ID_LOWER_THIRD_SHOW_PAGE_BUTTON).click();
+      const option = page.getByTestId(`${TEST_ID_LOWER_THIRD_SHOW_PAGE_OPTION}-2`);
+      await expect(option).toBeVisible();
+      return option.evaluate((element) => {
+        const range = element.querySelector(".lt-show-page-option-range") as HTMLElement;
+        const style = getComputedStyle(range);
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const list = element.parentElement!;
+        return {
+          // offsetHeight is layout size (boundingBox includes Ionic's scale-in animation transform).
+          optionHeight: (element as HTMLElement).offsetHeight,
+          rangeHeight: range.offsetHeight,
+          text: range.textContent ?? "",
+          cut: range.scrollWidth > range.clientWidth,
+          ellipsis: style.textOverflow,
+          nowrap: style.whiteSpace,
+          // overflow: hidden clips at the padding box: the line needs room below its text for descenders.
+          descenderRoom: range.clientHeight >= 1.2 * parseFloat(style.fontSize),
+          insideEntry: range.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1,
+          listWidthRem: list.clientWidth / rem,
+          listScrollsSideways: list.scrollWidth > list.clientWidth + 1,
+        };
+      });
+    };
+
+    const without = await measure(multiPageScripture);
+    await page.reload();
+    const withVerse = await measure(withText);
+
+    expect(withVerse.text).toBe(`Genesis 1:3-4: ${longVerse}`); // the full text is there; CSS cuts what does not fit
+    expect(withVerse).toMatchObject({ cut: true, ellipsis: "ellipsis", nowrap: "nowrap", descenderRoom: true, insideEntry: true, listScrollsSideways: false });
+    // Not crammed: the entry and its range line are exactly as tall as without the verse text, and the popover as wide.
+    expect(withVerse.optionHeight).toBe(without.optionHeight);
+    expect(withVerse.rangeHeight).toBe(without.rangeHeight);
+    expect(withVerse.listWidthRem).toBe(without.listWidthRem);
+  });
+
   test("closing the popover without choosing a page sends nothing", async ({ page }) => {
     const socket = await openWidget(page, lowerThirdState());
 

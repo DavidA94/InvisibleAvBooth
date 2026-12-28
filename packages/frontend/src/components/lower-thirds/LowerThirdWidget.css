@@ -219,14 +219,25 @@
   background: var(--color-surface);
 }
 
+/* Both lines of an entry get a little line spacing: the button's inherited line height equals the font size, which
+   pressed "Page N" and the range line together. 1.25 still fits inside the entry's 2.75rem minimum height. */
 .lt-show-page-option-number {
   font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .lt-show-page-option-range {
   font-size: 0.7rem;
   color: var(--color-text-muted);
+  line-height: 1.25;
+  /* The range is followed by the start of the page's first verse ("Genesis 1:1-2: In the beginning…"), cut with an
+     ellipsis so the popover keeps its width (Req 5.21). overflow: hidden clips at the line box, so the line height above
+     must stay over ~1.2: at the inherited 1.0 it cut off descenders (the "g" of Genesis). */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Status Overlay ──────────────────────────────────────────────────────── */
